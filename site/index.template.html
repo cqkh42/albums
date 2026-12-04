@@ -3,62 +3,157 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#262628">
   <title>1001 Albums</title>
   <link rel="preconnect" href="https://i.scdn.co">
   <link rel="icon" href="https://raw.githubusercontent.com/cqkh42/cdn/master/img/avatar.png">
   <style>
-    :root { color-scheme: dark; --tile: 120px; }
+    :root {
+      color-scheme: dark;
+      --tile: 120px;
+      --bg: #0e0e0f;
+      --bar: rgba(38, 38, 40, .86);
+      --line: rgba(255, 255, 255, .08);
+      --control: rgba(255, 255, 255, .06);
+      --control-hover: rgba(255, 255, 255, .1);
+      --text: #f1f1f2;
+      --muted: #8d8d93;
+      --ease: cubic-bezier(.2, .7, .2, 1);
+    }
     * { box-sizing: border-box; }
-    body { margin: 0; background: #111; color: #eee; font: 15px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+    body {
+      margin: 0; background: var(--bg); color: var(--text);
+      font: 14px/1.4 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Header */
     header {
-      position: sticky; top: 0; z-index: 1;
-      display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 16px;
-      padding: 10px 16px 12px; background: #2b2b2b;
+      position: sticky; top: 0; z-index: 2;
+      display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 20px;
+      padding: 14px 20px 16px;
+      background: var(--bar);
+      -webkit-backdrop-filter: saturate(160%) blur(18px); backdrop-filter: saturate(160%) blur(18px);
+      border-bottom: 1px solid var(--line);
+      transition: box-shadow .25s var(--ease);
     }
-    .field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-    .field > span { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: #9a9a9a; }
-    .sort { flex: 1 1 180px; }
+    header.scrolled { box-shadow: 0 10px 30px -12px rgba(0, 0, 0, .7); }
+    .field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+    .label { font-size: 10.5px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+    .sort { flex: 1 1 200px; }
     .order { flex: 0 0 auto; }
-    .zoom { flex: 2 1 220px; flex-direction: row; align-items: center; gap: 10px; height: 31px; color: #bbb; }
-    .zoom svg { flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; }
-    select, button {
-      font: inherit; font-size: 14px; color: #eee; background: #3a3a3a; border: 1px solid #4a4a4a;
-      border-radius: 6px; padding: 4px 8px; height: 31px; cursor: pointer;
+    .zoom { flex: 2 1 240px; }
+
+    /* Shared control surface */
+    .surface {
+      height: 36px; border-radius: 10px;
+      background: var(--control); border: 1px solid var(--line);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, .04);
+      transition: background .15s, border-color .15s;
     }
-    select { width: 100%; }
-    button { min-width: 44px; }
-    button:disabled { opacity: .4; cursor: default; }
-    input[type=range] { flex: 1; min-width: 0; margin: 0; accent-color: #ddd; }
+    .surface:hover { background: var(--control-hover); }
+    :focus-visible { outline: 2px solid rgba(255, 255, 255, .7); outline-offset: 2px; }
+
+    .select { position: relative; }
+    select {
+      appearance: none; -webkit-appearance: none; width: 100%;
+      font: inherit; font-size: 14px; font-weight: 500; color: var(--text);
+      padding: 0 36px 0 12px; cursor: pointer;
+    }
+    select option { background: #2a2a2c; }
+    .select svg { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); pointer-events: none; color: var(--muted); }
+
+    .segmented { display: flex; padding: 3px; gap: 2px; }
+    .segmented button {
+      display: flex; align-items: center; gap: 6px;
+      height: 100%; padding: 0 12px; border: 0; border-radius: 7px;
+      font: inherit; font-size: 13px; font-weight: 500; white-space: nowrap;
+      color: var(--muted); background: transparent; cursor: pointer;
+      transition: background .2s var(--ease), color .2s var(--ease);
+    }
+    .segmented button:hover { color: var(--text); }
+    .segmented button[aria-pressed="true"] { color: #111; background: var(--text); box-shadow: 0 1px 3px rgba(0, 0, 0, .4); }
+    .segmented button.shuffle { color: var(--text); }
+    .segmented button.shuffle:active svg { transform: rotate(-180deg); }
+    .segmented svg { transition: transform .35s var(--ease); }
+
+    .slider { display: flex; align-items: center; gap: 12px; padding: 0 12px; color: var(--muted); }
+    .slider svg { flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; }
+    input[type=range] {
+      --fill: 20%;
+      flex: 1; min-width: 0; height: 18px; margin: 0;
+      appearance: none; -webkit-appearance: none; background: transparent; cursor: pointer;
+    }
+    input[type=range]::-webkit-slider-runnable-track {
+      height: 4px; border-radius: 4px;
+      background: linear-gradient(to right, var(--text) var(--fill), rgba(255, 255, 255, .14) var(--fill));
+    }
+    input[type=range]::-moz-range-track { height: 4px; border-radius: 4px; background: rgba(255, 255, 255, .14); }
+    input[type=range]::-moz-range-progress { height: 4px; border-radius: 4px; background: var(--text); }
+    input[type=range]::-webkit-slider-thumb {
+      -webkit-appearance: none; width: 16px; height: 16px; margin-top: -6px; border-radius: 50%;
+      background: #fff; border: 0; box-shadow: 0 1px 4px rgba(0, 0, 0, .5), 0 0 0 4px rgba(255, 255, 255, .08);
+      transition: transform .15s var(--ease);
+    }
+    input[type=range]::-moz-range-thumb {
+      width: 16px; height: 16px; border-radius: 50%; background: #fff; border: 0;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, .5), 0 0 0 4px rgba(255, 255, 255, .08);
+    }
+    input[type=range]:active::-webkit-slider-thumb { transform: scale(1.15); }
+    input[type=range]:focus-visible { outline: none; }
+    input[type=range]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 4px rgba(255, 255, 255, .35); }
+
+    /* Grid */
     ul {
       list-style: none; margin: 0; padding: 0;
       display: grid; gap: 0;
       grid-template-columns: repeat(auto-fill, minmax(min(var(--tile), 100%), 1fr));
     }
-    li { aspect-ratio: 1 / 1; background: #1e1e1e; overflow: hidden; }
+    li { position: relative; aspect-ratio: 1 / 1; background: #19191b; overflow: hidden; }
     a { display: block; width: 100%; height: 100%; color: inherit; text-decoration: none; }
-    img { display: block; width: 100%; height: 100%; object-fit: cover; transition: opacity .15s; color: transparent; font-size: 0; }
-    a:hover img, a:focus-visible img { opacity: .75; }
-    a:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
-    .missing { display: grid; place-items: center; height: 100%; padding: 8px; text-align: center; font-size: 12px; color: #888; }
+    img {
+      display: block; width: 100%; height: 100%; object-fit: cover;
+      color: transparent; font-size: 0;
+      opacity: 0; transition: opacity .4s var(--ease), transform .5s var(--ease), filter .3s var(--ease);
+    }
+    img.in { opacity: 1; }
+    @media (hover: hover) {
+      a:hover img { transform: scale(1.05); filter: brightness(1.08); }
+    }
+    a:focus-visible { outline-offset: -2px; }
+    .missing { display: grid; place-items: center; height: 100%; padding: 8px; text-align: center; font-size: 12px; color: var(--muted); }
+
+    @media (max-width: 600px) {
+      header { padding: 10px 12px 12px; gap: 10px 10px; }
+      .segmented button span { display: none; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { transition: none !important; }
+    }
   </style>
 </head>
 <body>
   <header>
-    <label class="field sort"><span>Sort by</span>
-      <select id="sort">
-        <option value="random">Random</option>
-        <option value="artist">Artist</option>
-        <option value="name">Album</option>
-        <option value="year">Release year</option>
-      </select>
+    <label class="field sort"><span class="label">Sort by</span>
+      <span class="select">
+        <select id="sort" class="surface">
+          <option value="random">Random</option>
+          <option value="artist">Artist</option>
+          <option value="name">Album</option>
+          <option value="year">Release year</option>
+        </select>
+        <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </span>
     </label>
-    <div class="field order"><span>Order</span>
-      <button id="dir" type="button" title="Ascending" aria-label="Ascending" disabled>↑</button>
+    <div class="field order"><span class="label">Order</span>
+      <div class="segmented surface" id="order" role="group" aria-label="Order"></div>
     </div>
-    <div class="field zoom" title="Cover size">
-      <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="M3 18l5.5-5.5 4 4 3-3L21 19"/></svg>
-      <input id="zoom" type="range" min="50" max="400" step="10" value="120" aria-label="Cover size">
-      <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="M3 18l5.5-5.5 4 4 3-3L21 19"/></svg>
+    <div class="field zoom"><span class="label">Size</span>
+      <div class="slider surface">
+        <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="9" cy="10" r="1.8"/><path d="M3 18l5.5-5.5 4 4 3-3L21 19"/></svg>
+        <input id="zoom" type="range" min="50" max="400" step="10" value="120" aria-label="Cover size">
+        <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="9" cy="10" r="1.8"/><path d="M3 18l5.5-5.5 4 4 3-3L21 19"/></svg>
+      </div>
     </div>
   </header>
   <main>
@@ -70,16 +165,29 @@
   (() => {
     const grid = document.getElementById('grid');
     const sort = document.getElementById('sort');
-    const dir = document.getElementById('dir');
+    const order = document.getElementById('order');
     const zoom = document.getElementById('zoom');
+    const header = document.querySelector('header');
     const tiles = [...grid.children];
     const collator = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
     // Ignore leading punctuation ("...And Justice For All") and, for artists, a leading "The ".
     const key = (li, k) => {
-      let v = li.dataset[k].replace(/^[^\p{L}\p{N}]+/u, '');
+      const v = li.dataset[k].replace(/^[^\p{L}\p{N}]+/u, '');
       return k === 'artist' ? v.replace(/^the\s+/i, '') : v;
     };
     let ascending = true;
+
+    // Fade covers in as they arrive. "load" doesn't bubble, so listen in the capture phase.
+    grid.addEventListener('load', e => e.target.tagName === 'IMG' && e.target.classList.add('in'), true);
+    grid.querySelectorAll('img').forEach(img => img.complete && img.naturalWidth && img.classList.add('in'));
+
+    const icon = {
+      up: '<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13V3M4 7l4-4 4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+      down: '<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M4 9l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+      shuffle: '<svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4.5h2.5c3.5 0 3.5 7 7 7H14M2 11.5h2.5c1.4 0 2.2-1.1 2.8-2.4M8.7 6.9c.6-1.3 1.4-2.4 2.8-2.4H14M12 2.5l2 2-2 2M12 9.5l2 2-2 2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    };
+    // The order labels read naturally for each sort.
+    const words = { artist: ['A–Z', 'Z–A'], name: ['A–Z', 'Z–A'], year: ['Oldest', 'Newest'] };
 
     function shuffle(a) {
       for (let i = a.length - 1; i > 0; i--) {
@@ -90,9 +198,9 @@
     }
 
     function compare(k) {
-      const order = { artist: ['artist', 'year', 'name'], name: ['name', 'artist'], year: ['year', 'artist', 'name'] }[k];
+      const fields = { artist: ['artist', 'year', 'name'], name: ['name', 'artist'], year: ['year', 'artist', 'name'] }[k];
       return (a, b) => {
-        for (const f of order) {
+        for (const f of fields) {
           const c = collator.compare(key(a, f), key(b, f));
           if (c) return f === k && !ascending ? -c : c;
         }
@@ -100,23 +208,48 @@
       };
     }
 
+    function drawOrder() {
+      const k = sort.value;
+      if (k === 'random') {
+        order.innerHTML = `<button type="button" class="shuffle" data-act="shuffle" title="Shuffle again">${icon.shuffle}<span>Shuffle</span></button>`;
+        return;
+      }
+      const [a, d] = words[k];
+      order.innerHTML =
+        `<button type="button" data-act="asc" aria-pressed="${ascending}" title="${a}">${icon.up}<span>${a}</span></button>` +
+        `<button type="button" data-act="desc" aria-pressed="${!ascending}" title="${d}">${icon.down}<span>${d}</span></button>`;
+    }
+
     function render() {
       const k = sort.value;
-      const list = k === 'random' ? shuffle(tiles.slice()) : tiles.slice().sort(compare(k));
-      grid.append(...list);
-      dir.disabled = k === 'random';
-      dir.textContent = ascending ? '↑' : '↓';
-      dir.title = dir.ariaLabel = ascending ? 'Ascending' : 'Descending';
+      grid.append(...(k === 'random' ? shuffle(tiles.slice()) : tiles.slice().sort(compare(k))));
+      drawOrder();
       window.scrollTo(0, 0);
     }
 
     sort.addEventListener('change', render);
-    dir.addEventListener('click', () => { ascending = !ascending; render(); });
+    order.addEventListener('click', e => {
+      const act = e.target.closest('button')?.dataset.act;
+      if (!act) return;
+      if (act !== 'shuffle') {
+        if (ascending === (act === 'asc')) return;
+        ascending = act === 'asc';
+      }
+      render();
+      order.querySelector(`[data-act="${act}"]`)?.focus();
+    });
 
-    const setZoom = v => document.documentElement.style.setProperty('--tile', v + 'px');
+    function setZoom(v) {
+      document.documentElement.style.setProperty('--tile', v + 'px');
+      zoom.style.setProperty('--fill', ((v - zoom.min) / (zoom.max - zoom.min)) * 100 + '%');
+    }
     const saved = localStorage.getItem('albums.zoom');
-    if (saved) { zoom.value = saved; setZoom(saved); }
+    if (saved) zoom.value = saved;
+    setZoom(zoom.value);
     zoom.addEventListener('input', () => { setZoom(zoom.value); localStorage.setItem('albums.zoom', zoom.value); });
+
+    const onScroll = () => header.classList.toggle('scrolled', window.scrollY > 4);
+    addEventListener('scroll', onScroll, { passive: true });
 
     render();
   })();
