@@ -1,7 +1,8 @@
 """Render the album cover grid into _site/index.html from data/albums-stats.json.
 
-The page is plain pre-rendered HTML: no JavaScript, no runtime fetch of the 800 KB
-data file. Each tile lazy-loads its cover and lets the browser pick a size from srcset.
+The tiles are pre-rendered HTML (no runtime fetch of the 800 KB data file); a small
+inline script shuffles them on load and handles sorting and zoom.
+Each tile lazy-loads its cover and lets the browser pick a size from srcset.
 """
 import html
 import json
@@ -14,7 +15,7 @@ TEMPLATE = ROOT / "site" / "index.template.html"
 OUT = ROOT / "_site"
 
 
-def tile(album, eager):
+def tile(album):
     images = sorted(album.get("images") or [], key=lambda i: i["width"])
     name = album.get("name", "")
     artist = album.get("artist", "")
@@ -25,20 +26,21 @@ def tile(album, eager):
         # Default to the ~300px cover; srcset lets the browser drop to 64px or step up to 640px.
         src = next((i for i in images if i["width"] >= 250), images[-1])["url"]
         srcset = ", ".join(f'{esc(i["url"])} {i["width"]}w' for i in images)
-        loading = "eager" if eager else "lazy"
-        img = (f'<img src="{esc(src)}" srcset="{srcset}" sizes="(max-width: 600px) 34vw, 160px" '
-               f'width="300" height="300" alt="{esc(label)}" loading="{loading}" decoding="async">')
+        # sizes="auto" lets the browser size the download to the tile's real width at the
+        # current zoom (Chromium); others fall back to 150px, which picks the 300px cover.
+        img = (f'<img src="{esc(src)}" srcset="{srcset}" sizes="auto, 150px" '
+               f'width="300" height="300" alt="{esc(label)}" loading="lazy" decoding="async">')
     else:
         img = f'<span class="missing">{esc(name)}</span>'
     href = album.get("globalReviewsUrl") or "#"
-    return f'<li><a href="{esc(href)}" title="{esc(label)}">{img}</a></li>'
+    data = f'data-artist="{esc(artist)}" data-name="{esc(name)}" data-year="{esc(year)}"'
+    return f'<li {data}><a href="{esc(href)}" title="{esc(label)}">{img}</a></li>'
 
 
 def main():
     albums = json.loads(DATA.read_text())["albums"]
-    # The first screenful loads eagerly so the page paints straight away; the rest wait for scroll.
-    tiles = "\n".join(tile(a, i < 24) for i, a in enumerate(albums))
-    page = TEMPLATE.read_text().replace("{{COUNT}}", f"{len(albums):,}").replace("{{TILES}}", tiles)
+    tiles = "\n".join(tile(a) for a in albums)
+    page = TEMPLATE.read_text().replace("{{TILES}}", tiles)
     if OUT.exists():
         shutil.rmtree(OUT)
     OUT.mkdir()
