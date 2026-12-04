@@ -40,7 +40,7 @@ def tile(album):
 def main():
     albums = json.loads(DATA.read_text())["albums"]
     tiles = "\n".join(tile(a) for a in albums)
-    page = TEMPLATE.read_text().replace("{{COUNT}}", f"{len(albums):,}").replace("{{TILES}}", tiles)
+    page = TEMPLATE.read_text().replace("{{TILES}}", tiles)
     if OUT.exists():
         shutil.rmtree(OUT)
     OUT.mkdir()

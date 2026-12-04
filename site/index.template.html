@@ -12,20 +12,23 @@
     body { margin: 0; background: #111; color: #eee; font: 15px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
     header {
       position: sticky; top: 0; z-index: 1;
-      display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px;
-      padding: 10px 20px; background: #2b2b2b;
+      display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 16px;
+      padding: 10px 16px 12px; background: #2b2b2b;
     }
-    h1 { margin: 0; font-size: 18px; font-weight: 600; letter-spacing: .02em; }
-    header p { margin: 0; color: #9a9a9a; font-size: 13px; }
-    .controls { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; font-size: 13px; color: #bbb; }
-    .controls label { display: flex; align-items: center; gap: 6px; }
+    .field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+    .field > span { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: #9a9a9a; }
+    .sort { flex: 1 1 180px; }
+    .order { flex: 0 0 auto; }
+    .zoom { flex: 2 1 220px; flex-direction: row; align-items: center; gap: 10px; height: 31px; color: #bbb; }
+    .zoom svg { flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; }
     select, button {
-      font: inherit; color: #eee; background: #3a3a3a; border: 1px solid #4a4a4a;
-      border-radius: 6px; padding: 4px 8px; cursor: pointer;
+      font: inherit; font-size: 14px; color: #eee; background: #3a3a3a; border: 1px solid #4a4a4a;
+      border-radius: 6px; padding: 4px 8px; height: 31px; cursor: pointer;
     }
-    button { min-width: 34px; }
+    select { width: 100%; }
+    button { min-width: 44px; }
     button:disabled { opacity: .4; cursor: default; }
-    input[type=range] { width: 120px; accent-color: #ddd; }
+    input[type=range] { flex: 1; min-width: 0; margin: 0; accent-color: #ddd; }
     ul {
       list-style: none; margin: 0; padding: 0;
       display: grid; gap: 0;
@@ -36,30 +39,26 @@
     img { display: block; width: 100%; height: 100%; object-fit: cover; transition: opacity .15s; color: transparent; font-size: 0; }
     a:hover img, a:focus-visible img { opacity: .75; }
     a:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
-    @media (max-width: 600px) {
-      header { padding: 8px 12px; gap: 6px 10px; }
-      header p { display: none; }
-      .controls { gap: 8px; }
-      input[type=range] { width: 80px; }
-    }
     .missing { display: grid; place-items: center; height: 100%; padding: 8px; text-align: center; font-size: 12px; color: #888; }
   </style>
 </head>
 <body>
   <header>
-    <h1>1001 Albums</h1>
-    <p>{{COUNT}} covers</p>
-    <div class="controls">
-      <label>Sort
-        <select id="sort">
-          <option value="random">Random</option>
-          <option value="artist">Artist</option>
-          <option value="name">Album</option>
-          <option value="year">Release year</option>
-        </select>
-      </label>
+    <label class="field sort"><span>Sort by</span>
+      <select id="sort">
+        <option value="random">Random</option>
+        <option value="artist">Artist</option>
+        <option value="name">Album</option>
+        <option value="year">Release year</option>
+      </select>
+    </label>
+    <div class="field order"><span>Order</span>
       <button id="dir" type="button" title="Ascending" aria-label="Ascending" disabled>↑</button>
-      <label>Zoom <input id="zoom" type="range" min="50" max="400" step="10" value="120" aria-label="Cover size"></label>
+    </div>
+    <div class="field zoom" title="Cover size">
+      <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="M3 18l5.5-5.5 4 4 3-3L21 19"/></svg>
+      <input id="zoom" type="range" min="50" max="400" step="10" value="120" aria-label="Cover size">
+      <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="M3 18l5.5-5.5 4 4 3-3L21 19"/></svg>
     </div>
   </header>
   <main>
