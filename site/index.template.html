@@ -7,39 +7,120 @@
   <link rel="preconnect" href="https://i.scdn.co">
   <link rel="icon" href="https://raw.githubusercontent.com/cqkh42/cdn/master/img/avatar.png">
   <style>
-    :root { color-scheme: dark; }
+    :root { color-scheme: dark; --tile: 120px; }
     * { box-sizing: border-box; }
     body { margin: 0; background: #111; color: #eee; font: 15px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
     header {
       position: sticky; top: 0; z-index: 1;
-      display: flex; align-items: baseline; gap: 12px;
-      padding: 14px 20px; background: #2b2b2b;
+      display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px;
+      padding: 10px 20px; background: #2b2b2b;
     }
     h1 { margin: 0; font-size: 18px; font-weight: 600; letter-spacing: .02em; }
     header p { margin: 0; color: #9a9a9a; font-size: 13px; }
+    .controls { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; font-size: 13px; color: #bbb; }
+    .controls label { display: flex; align-items: center; gap: 6px; }
+    select, button {
+      font: inherit; color: #eee; background: #3a3a3a; border: 1px solid #4a4a4a;
+      border-radius: 6px; padding: 4px 8px; cursor: pointer;
+    }
+    button { min-width: 34px; }
+    button:disabled { opacity: .4; cursor: default; }
+    input[type=range] { width: 120px; accent-color: #ddd; }
     ul {
       list-style: none; margin: 0; padding: 0;
       display: grid; gap: 0;
-      grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+      grid-template-columns: repeat(auto-fill, minmax(min(var(--tile), 100%), 1fr));
     }
     li { aspect-ratio: 1 / 1; background: #1e1e1e; overflow: hidden; }
     a { display: block; width: 100%; height: 100%; color: inherit; text-decoration: none; }
     img { display: block; width: 100%; height: 100%; object-fit: cover; transition: opacity .15s; color: transparent; font-size: 0; }
     a:hover img, a:focus-visible img { opacity: .75; }
     a:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
+    @media (max-width: 600px) {
+      header { padding: 8px 12px; gap: 6px 10px; }
+      header p { display: none; }
+      .controls { gap: 8px; }
+      input[type=range] { width: 80px; }
+    }
     .missing { display: grid; place-items: center; height: 100%; padding: 8px; text-align: center; font-size: 12px; color: #888; }
-    @media (max-width: 600px) { ul { grid-template-columns: repeat(3, 1fr); } }
   </style>
 </head>
 <body>
   <header>
     <h1>1001 Albums</h1>
     <p>{{COUNT}} covers</p>
+    <div class="controls">
+      <label>Sort
+        <select id="sort">
+          <option value="random">Random</option>
+          <option value="artist">Artist</option>
+          <option value="name">Album</option>
+          <option value="year">Release year</option>
+        </select>
+      </label>
+      <button id="dir" type="button" title="Ascending" aria-label="Ascending" disabled>↑</button>
+      <label>Zoom <input id="zoom" type="range" min="50" max="400" step="10" value="120" aria-label="Cover size"></label>
+    </div>
   </header>
   <main>
-    <ul>
+    <ul id="grid">
 {{TILES}}
     </ul>
   </main>
+  <script>
+  (() => {
+    const grid = document.getElementById('grid');
+    const sort = document.getElementById('sort');
+    const dir = document.getElementById('dir');
+    const zoom = document.getElementById('zoom');
+    const tiles = [...grid.children];
+    const collator = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
+    // Ignore leading punctuation ("...And Justice For All") and, for artists, a leading "The ".
+    const key = (li, k) => {
+      let v = li.dataset[k].replace(/^[^\p{L}\p{N}]+/u, '');
+      return k === 'artist' ? v.replace(/^the\s+/i, '') : v;
+    };
+    let ascending = true;
+
+    function shuffle(a) {
+      for (let i = a.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [a[i], a[j]] = [a[j], a[i]];
+      }
+      return a;
+    }
+
+    function compare(k) {
+      const order = { artist: ['artist', 'year', 'name'], name: ['name', 'artist'], year: ['year', 'artist', 'name'] }[k];
+      return (a, b) => {
+        for (const f of order) {
+          const c = collator.compare(key(a, f), key(b, f));
+          if (c) return f === k && !ascending ? -c : c;
+        }
+        return 0;
+      };
+    }
+
+    function render() {
+      const k = sort.value;
+      const list = k === 'random' ? shuffle(tiles.slice()) : tiles.slice().sort(compare(k));
+      grid.append(...list);
+      dir.disabled = k === 'random';
+      dir.textContent = ascending ? '↑' : '↓';
+      dir.title = dir.ariaLabel = ascending ? 'Ascending' : 'Descending';
+      window.scrollTo(0, 0);
+    }
+
+    sort.addEventListener('change', render);
+    dir.addEventListener('click', () => { ascending = !ascending; render(); });
+
+    const setZoom = v => document.documentElement.style.setProperty('--tile', v + 'px');
+    const saved = localStorage.getItem('albums.zoom');
+    if (saved) { zoom.value = saved; setZoom(saved); }
+    zoom.addEventListener('input', () => { setZoom(zoom.value); localStorage.setItem('albums.zoom', zoom.value); });
+
+    render();
+  })();
+  </script>
 </body>
 </html>
