@@ -1,0 +1,13 @@
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	// Deployed by Cloudflare Workers Builds on every push to main (same setup as cqkh42/cv).
+	// The name must match the Worker's name in the Cloudflare dashboard.
+	"name": "albums",
+	"compatibility_date": "2026-12-05",
+	"assets": {
+		"directory": "./_site"
+	},
+	"build": {
+		"command": "python3 scripts/build.py"
+	}
+}
