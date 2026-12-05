@@ -1,0 +1,120 @@
+import { zValidator } from '@hono/zod-validator';
+import { and, eq, sql } from 'drizzle-orm';
+import { drizzle } from 'drizzle-orm/d1';
+import { Hono } from 'hono';
+import { HTTPException } from 'hono/http-exception';
+import { requireAccess } from './auth';
+import type { AppEnv } from './env';
+import { albumLists, albums, lists, ratings } from './schema';
+import { albumIdParam, listQuery, ratingBody } from './validation';
+
+const ratingColumns = {
+  albumId: ratings.albumId,
+  spotifyId: albums.spotifyId,
+  rating: ratings.rating,
+  favourite: ratings.favourite,
+  ratedAt: ratings.ratedAt,
+};
+
+/** Turn a failed Zod check into a 400 with the issues listed. */
+const invalid = (result: { success: boolean; error?: { issues: unknown[] } }) => {
+  if (!result.success) {
+    throw new HTTPException(400, {
+      res: Response.json({ error: 'Invalid request', issues: result.error?.issues }, { status: 400 }),
+    });
+  }
+};
+
+const api = new Hono<AppEnv>()
+  .use(requireAccess)
+
+  /** Every album on a list (default 1001albums), with its rating if there is one. */
+  .get('/albums', zValidator('query', listQuery, invalid), async (c) => {
+    const db = drizzle(c.env.DB);
+    const slug = c.req.valid('query').list ?? '1001albums';
+    const rows = await db
+      .select({
+        id: albums.id,
+        spotifyId: albums.spotifyId,
+        title: albums.title,
+        artist: albums.artist,
+        year: albums.year,
+        rating: ratings.rating,
+        favourite: ratings.favourite,
+        ratedAt: ratings.ratedAt,
+      })
+      .from(albums)
+      .innerJoin(albumLists, eq(albumLists.albumId, albums.id))
+      .innerJoin(lists, and(eq(lists.id, albumLists.listId), eq(lists.slug, slug)))
+      .leftJoin(ratings, eq(ratings.albumId, albums.id))
+      .orderBy(albums.id);
+    return c.json(rows);
+  })
+
+  .get('/ratings', async (c) => {
+    const db = drizzle(c.env.DB);
+    const rows = await db.select(ratingColumns).from(ratings).innerJoin(albums, eq(albums.id, ratings.albumId)).orderBy(ratings.albumId);
+    return c.json(rows);
+  })
+
+  .get('/ratings/:albumId', zValidator('param', albumIdParam, invalid), async (c) => {
+    const db = drizzle(c.env.DB);
+    const { albumId } = c.req.valid('param');
+    const [row] = await db.select(ratingColumns).from(ratings).innerJoin(albums, eq(albums.id, ratings.albumId)).where(eq(ratings.albumId, albumId));
+    if (!row) return c.json({ error: 'Not rated' }, 404);
+    return c.json(row);
+  })
+
+  /**
+   * Rate an album, or change its rating or favourite flag. favourite is kept when left out.
+   * rated_at moves only when the star rating changes, so favouriting doesn't count as re-rating.
+   */
+  .put('/ratings/:albumId', zValidator('param', albumIdParam, invalid), zValidator('json', ratingBody, invalid), async (c) => {
+    const db = drizzle(c.env.DB);
+    const { albumId } = c.req.valid('param');
+    const body = c.req.valid('json');
+    const [album] = await db.select({ id: albums.id }).from(albums).where(eq(albums.id, albumId));
+    if (!album) return c.json({ error: 'No such album' }, 404);
+
+    const now = new Date().toISOString();
+    await db
+      .insert(ratings)
+      .values({ albumId, rating: body.rating, favourite: body.favourite ?? false, ratedAt: now })
+      .onConflictDoUpdate({
+        target: ratings.albumId,
+        set: {
+          rating: sql`excluded.rating`,
+          favourite: body.favourite === undefined ? sql`${ratings.favourite}` : sql`excluded.favourite`,
+          ratedAt: sql`CASE WHEN ${ratings.rating} = excluded.rating THEN ${ratings.ratedAt} ELSE excluded.rated_at END`,
+        },
+      });
+    const [row] = await db.select(ratingColumns).from(ratings).innerJoin(albums, eq(albums.id, ratings.albumId)).where(eq(ratings.albumId, albumId));
+    return c.json(row);
+  })
+
+  .delete('/ratings/:albumId', zValidator('param', albumIdParam, invalid), async (c) => {
+    const db = drizzle(c.env.DB);
+    const { albumId } = c.req.valid('param');
+    await db.delete(ratings).where(eq(ratings.albumId, albumId));
+    return c.body(null, 204);
+  })
+
+  .get('/me', (c) => c.json({ user: c.get('user') ?? null, canWrite: Boolean(c.get('user')) || c.env.ALLOW_UNAUTHENTICATED_WRITES === 'true' }));
+
+const app = new Hono<AppEnv>()
+  .route('/api', api)
+  .all('/api/*', (c) => c.json({ error: 'Not found' }, 404))
+  // Only /api/* reaches the Worker (run_worker_first); this is a fallback for anything else.
+  .all('*', (c) => c.env.ASSETS.fetch(c.req.raw));
+
+app.onError((err, c) => {
+  if (err instanceof HTTPException) {
+    const res = err.getResponse();
+    return err.res ? res : c.json({ error: err.message }, err.status);
+  }
+  console.error(err);
+  return c.json({ error: 'Internal error' }, 500);
+});
+
+export type Api = typeof api;
+export default app;

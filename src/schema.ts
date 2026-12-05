@@ -1,0 +1,85 @@
+import { sql } from 'drizzle-orm';
+import { check, index, integer, primaryKey, real, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
+
+/** A cover image at one size. Covers live on Spotify's CDN for now; only the URLs are stored. */
+export type Cover = { url: string; width: number; height: number };
+
+/** Every album we know about, from any list. The id is ours, so an album needs no Spotify id. */
+export const albums = sqliteTable(
+  'albums',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    spotifyId: text('spotify_id'),
+    title: text('title').notNull(),
+    artist: text('artist').notNull(),
+    year: integer('year'),
+    genres: text('genres', { mode: 'json' }).$type<string[]>().notNull().default(sql`'[]'`),
+    styles: text('styles', { mode: 'json' }).$type<string[]>().notNull().default(sql`'[]'`),
+    covers: text('covers', { mode: 'json' }).$type<Cover[]>().notNull().default(sql`'[]'`),
+  },
+  (t) => [
+    // SQLite treats NULLs as distinct, so many albums can lack a Spotify id.
+    uniqueIndex('albums_spotify_id_unique').on(t.spotifyId),
+    check('albums_title_not_blank', sql`length(trim(${t.title})) > 0`),
+    check('albums_artist_not_blank', sql`length(trim(${t.artist})) > 0`),
+    check('albums_year_range', sql`${t.year} IS NULL OR ${t.year} BETWEEN 1900 AND 2100`),
+    check('albums_genres_json', sql`json_valid(${t.genres}) AND json_type(${t.genres}) = 'array'`),
+    check('albums_styles_json', sql`json_valid(${t.styles}) AND json_type(${t.styles}) = 'array'`),
+    check('albums_covers_json', sql`json_valid(${t.covers}) AND json_type(${t.covers}) = 'array'`),
+  ],
+);
+
+/** A curated list of albums. Only 1001albums for now. */
+export const lists = sqliteTable(
+  'lists',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    slug: text('slug').notNull(),
+    name: text('name').notNull(),
+    url: text('url'),
+  },
+  (t) => [
+    uniqueIndex('lists_slug_unique').on(t.slug),
+    check('lists_slug_format', sql`${t.slug} GLOB '[a-z0-9]*' AND ${t.slug} NOT GLOB '*[^a-z0-9-]*'`),
+  ],
+);
+
+/**
+ * Which albums are on which list, with what that list's source says about them.
+ * The 1001 stats (votes, average rating, controversy) belong to the list, not the album.
+ */
+export const albumLists = sqliteTable(
+  'album_lists',
+  {
+    albumId: integer('album_id').notNull().references(() => albums.id, { onDelete: 'cascade' }),
+    listId: integer('list_id').notNull().references(() => lists.id, { onDelete: 'cascade' }),
+    externalId: text('external_id'),
+    url: text('url'),
+    votes: integer('votes'),
+    averageRating: real('average_rating'),
+    controversialScore: real('controversial_score'),
+  },
+  (t) => [
+    primaryKey({ columns: [t.albumId, t.listId] }),
+    index('album_lists_list_id_idx').on(t.listId),
+    uniqueIndex('album_lists_external_id_unique').on(t.listId, t.externalId),
+    check('album_lists_votes_nonneg', sql`${t.votes} IS NULL OR ${t.votes} >= 0`),
+    check('album_lists_average_rating_range', sql`${t.averageRating} IS NULL OR ${t.averageRating} BETWEEN 0 AND 5`),
+  ],
+);
+
+/** Jack's rating: at most one per album, whole stars 1 to 5, plus a favourite flag. */
+export const ratings = sqliteTable(
+  'ratings',
+  {
+    albumId: integer('album_id').primaryKey().references(() => albums.id, { onDelete: 'cascade' }),
+    rating: integer('rating').notNull(),
+    favourite: integer('favourite', { mode: 'boolean' }).notNull().default(false),
+    ratedAt: text('rated_at').notNull().default(sql`(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`),
+  },
+  (t) => [
+    check('ratings_rating_range', sql`${t.rating} BETWEEN 1 AND 5`),
+    check('ratings_favourite_bool', sql`${t.favourite} IN (0, 1)`),
+    check('ratings_rated_at_iso', sql`${t.ratedAt} GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T*Z'`),
+  ],
+);

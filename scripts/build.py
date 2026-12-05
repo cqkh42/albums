@@ -1,7 +1,8 @@
 """Render the album cover grid into _site/index.html from data/albums-stats.json.
 
 The tiles are pre-rendered HTML (no runtime fetch of the 800 KB data file); a small
-inline script shuffles them on load and handles sorting and zoom.
+inline script shuffles them on load and handles sorting and zoom. Ratings come from the
+Worker's /api at runtime, matched to tiles by Spotify id.
 Each tile lazy-loads its cover and lets the browser pick a size from srcset.
 """
 import html
@@ -33,7 +34,8 @@ def tile(album):
     else:
         img = f'<span class="missing">{esc(name)}</span>'
     href = album.get("globalReviewsUrl") or "#"
-    data = f'data-artist="{esc(artist)}" data-name="{esc(name)}" data-year="{esc(year)}"'
+    data = (f'data-spotify="{esc(album.get("spotifyId") or "")}" '
+            f'data-artist="{esc(artist)}" data-name="{esc(name)}" data-year="{esc(year)}"')
     return f'<li {data}><a href="{esc(href)}" title="{esc(label)}">{img}</a></li>'
 
 
