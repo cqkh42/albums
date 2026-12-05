@@ -29,5 +29,20 @@
 		// Until then the API is read-only.
 		"ACCESS_TEAM_DOMAIN": "",
 		"ACCESS_AUD": ""
+	},
+	// Pull request previews (`wrangler preview` in Workers Builds). They read the production
+	// database so the grid shows real ratings, but stay read-only: with the Access vars empty,
+	// the API refuses every write.
+	"previews": {
+		"vars": {
+			"ACCESS_TEAM_DOMAIN": "",
+			"ACCESS_AUD": ""
+		},
+		"d1_databases": [
+			{
+				"binding": "DB",
+				"database_id": "0b36c750-4afc-489f-b68d-0aae0f6001f9"
+			}
+		]
 	}
 }
