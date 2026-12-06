@@ -141,14 +141,21 @@
 
     /* Rating dialog */
     dialog {
-      width: min(380px, calc(100vw - 32px)); padding: 0; border: 1px solid var(--line); border-radius: 16px;
+      --d-w: min(380px, calc(100vw - 32px));
+      width: var(--d-w); max-width: none; max-height: calc(100dvh - 24px); padding: 0;
+      border: 1px solid var(--line); border-radius: 16px;
       color: var(--text); background: #1c1c1e; box-shadow: 0 30px 80px -20px rgba(0, 0, 0, .8);
-      overflow: hidden;
+      overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain;
     }
     dialog::backdrop { background: rgba(0, 0, 0, .55); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }
     dialog[open] { animation: pop .22s var(--ease); }
     @keyframes pop { from { opacity: 0; transform: translateY(8px) scale(.98); } }
-    .d-cover { display: block; width: 100%; aspect-ratio: 1 / 1; object-fit: cover; background: #19191b; opacity: 1; }
+    /* Explicit sizes, not height: 100% (which Safari resolves against the dialog and stretches the cover).
+       On short screens the box gets shorter than it is wide and the cover letterboxes rather than crops. */
+    .d-cover {
+      display: block; width: 100%; height: min(calc(var(--d-w) - 2px), 56dvh); aspect-ratio: auto;
+      object-fit: contain; background: #0b0b0c; opacity: 1; transform: none; filter: none;
+    }
     .d-body { padding: 16px 18px 18px; display: grid; gap: 14px; }
     .d-title { margin: 0; font-size: 17px; font-weight: 650; line-height: 1.25; }
     .d-meta { margin: 2px 0 0; color: var(--muted); }
@@ -159,11 +166,8 @@
       color: rgba(255, 255, 255, .22); background: transparent; cursor: pointer;
       transition: color .12s, background .12s, transform .12s var(--ease);
     }
-    .stars button:hover, .heart:hover { background: var(--control); }
     .stars button:active, .heart:active { transform: scale(.9); }
     .stars button.on { color: #ffd23f; }
-    .stars:hover button { color: rgba(255, 255, 255, .22); }
-    .stars:hover button.hover { color: #ffe27a; }
     .heart[aria-pressed="true"] { color: #ff5c7a; }
     .stars button:disabled, .heart:disabled { cursor: default; }
     .stars button:disabled:hover, .heart:disabled:hover { background: transparent; }
@@ -176,12 +180,18 @@
     }
     .account[hidden] { display: none; }
     .account a { display: inline; width: auto; height: auto; color: var(--text); }
-    .account a:hover { text-decoration: underline; }
+    /* Hover styles only where there's a real pointer: a tap on a phone leaves :hover stuck on
+       whatever ends up under the finger, such as the 1001 link after the card opens. */
+    @media (hover: hover) {
+      .stars button:hover, .heart:hover { background: var(--control); }
+      .stars:hover button:not(:disabled) { color: rgba(255, 255, 255, .22); }
+      .stars:hover button.hover:not(:disabled) { color: #ffe27a; }
+      .d-actions a:hover, .linkish:hover { color: var(--text); }
+      .account a:hover { text-decoration: underline; }
+    }
     .d-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; }
     .d-actions a { display: inline; width: auto; height: auto; margin-left: auto; color: var(--muted); white-space: nowrap; }
-    .d-actions a:hover { color: var(--text); }
     .linkish { white-space: nowrap; padding: 0; border: 0; font: inherit; color: var(--muted); background: none; cursor: pointer; text-decoration: underline; }
-    .linkish:hover { color: var(--text); }
     .linkish[hidden] { display: none; }
     .d-note { margin: 0; font-size: 12.5px; color: var(--muted); }
     .d-note:empty { display: none; }
@@ -190,6 +200,15 @@
       color: #fff; background: rgba(14, 14, 15, .6); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
     }
     .d-close:hover { background: rgba(14, 14, 15, .85); }
+
+    /* Phones in landscape: cover beside the details. */
+    @media (orientation: landscape) and (max-height: 520px) {
+      dialog { --d-w: min(640px, calc(100vw - 32px)); }
+      dialog[open] { display: flex; align-items: stretch; }
+      .d-cover { flex: none; width: min(calc(100dvh - 26px), 300px); height: min(calc(100dvh - 26px), 300px); }
+      .d-body { flex: 1; min-width: 0; align-content: center; }
+      .d-close { left: 10px; right: auto; }
+    }
 
     @media (max-width: 600px) {
       header { padding: 10px 12px 12px; gap: 10px 10px; }
