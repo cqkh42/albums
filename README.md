@@ -11,6 +11,7 @@ A grid of every album cover in the [1001 Albums Generator](https://1001albumsgen
   - `auth.ts`: the Cloudflare Access JWT check.
 - `migrations/`: SQL migrations generated from `schema.ts` by drizzle-kit.
 - `scripts/sync_sql.py`: turns the 1001 snapshots in `data/` into idempotent SQL for D1.
+- `scripts/fetch_durations.py`: sums album track lengths from the Spotify Web API into `data/album-durations.json`.
 - `scripts/fetch_links.py`: reads Wikipedia and Apple Music links off the 1001 album pages into `data/album-links.json`.
 - `.github/workflows/sync-1001.yml`: weekly sync from the 1001 API into D1.
 
@@ -46,7 +47,9 @@ The site and its ratings are public; only signed-in users can rate. One Access a
 
 The workflow runs every Monday and can be run by hand from the Actions tab. It applies pending migrations, upserts albums and stats, takes albums that left the pool off the list (keeping them and any rating), adds 1001 ratings only for albums not yet rated here, and commits refreshed snapshots so the grid redeploys. It needs the repository secret `CLOUDFLARE_API_TOKEN` (Account > D1 > Edit) and the repository variable `CLOUDFLARE_ACCOUNT_ID`.
 
-The API has no Wikipedia link for most albums, so `scripts/fetch_links.py` reads the Wikipedia and Apple Music links off each album's public 1001 page into `data/album-links.json`, which the sync stores in D1 (`albums.wikipedia_url`, `albums.apple_music_url`). Each run it fetches the page of every album that still has no Wikipedia link, eight at a time. The first run looks up ~800 albums in a few minutes. After that it only looks up new albums and ones whose page had no link.
+The API has no Wikipedia link for most albums, so `scripts/fetch_links.py` reads the Wikipedia and Apple Music links off each album's public 1001 page into `data/album-links.json`, which the sync stores in D1 (`albums.wikipedia_url`, `albums.apple_music_url`). Each run it fetches the page of every album that still has no Wikipedia link, four at a time, all pausing when the site asks them to slow down. The first run looks up ~800 albums in a few minutes. After that it only looks up new albums and ones whose page had no link.
+
+Album running times come from the Spotify Web API: `scripts/fetch_durations.py` sums each album's track lengths into `data/album-durations.json`, stored as `albums.duration_ms`, again only for albums without one. It uses a Spotify developer app (client-credentials flow) through the repository secrets `SPOTIFY_CLIENT_ID` and `SPOTIFY_CLIENT_SECRET`, and does nothing without them. Since February 2026 a development-mode app needs its owner on Spotify Premium and gets one call per album (no batch lookup), so the first run makes ~1100 calls.
 
 ## Local development
 

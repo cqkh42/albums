@@ -8,7 +8,8 @@ The weekly workflow (.github/workflows/sync-1001.yml) does exactly this. Both fi
 
 albums.sql upserts albums by Spotify id, refreshes their 1001 stats, and takes albums that have left
 the 1001 pool off the 1001albums list (the album and any rating stay). It also stores the Wikipedia and
-Apple Music links from data/album-links.json (see scripts/fetch_links.py); a link is never cleared.
+Apple Music links from data/album-links.json (see scripts/fetch_links.py) and running times from
+data/album-durations.json (see scripts/fetch_durations.py); neither is ever cleared.
 ratings.sql adds a 1001 rating only for an album with no rating in D1, so a rating made on the site
 always wins and is never overwritten.
 """
@@ -20,6 +21,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 STATS = ROOT / "data" / "albums-stats.json"
 PROJECT = ROOT / "data" / "project-cqkh42.json"
 LINKS = ROOT / "data" / "album-links.json"
+DURATIONS = ROOT / "data" / "album-durations.json"
 # The same shapes the albums table's CHECK constraints allow.
 WIKI_URL = re.compile(r"^https://[a-z-]+\.wikipedia\.org/wiki/\S+$")
 APPLE_URL = re.compile(r"^https://music\.apple\.com/\S+$")
@@ -98,6 +100,11 @@ def links_sql(links):
     return out
 
 
+def durations_sql(durations):
+    return [f"UPDATE albums SET duration_ms = {ms} WHERE spotify_id = {q(sid)};"
+            for sid, ms in sorted(durations.items()) if isinstance(ms, int) and ms > 0]
+
+
 def ratings_sql(history):
     out = []
     for h in history:
@@ -119,7 +126,8 @@ def main():
     history = json.loads(PROJECT.read_text())["history"]
     OUT.mkdir(exist_ok=True)
     links = json.loads(LINKS.read_text()) if LINKS.exists() else {}
-    a, r = albums_sql(albums) + links_sql(links), ratings_sql(history)
+    durations = json.loads(DURATIONS.read_text()) if DURATIONS.exists() else {}
+    a, r = albums_sql(albums) + links_sql(links) + durations_sql(durations), ratings_sql(history)
     (OUT / "albums.sql").write_text("\n".join(a) + "\n")
     (OUT / "ratings.sql").write_text("\n".join(r) + "\n")
     print(f"Wrote {OUT / 'albums.sql'} ({len(albums)} albums) and {OUT / 'ratings.sql'} ({len(r)} ratings)")

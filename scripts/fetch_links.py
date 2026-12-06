@@ -12,7 +12,9 @@ time (backing off on 429/5xx), and a failed page is simply tried again next run:
 never fails the sync. The weekly workflow commits the file, so each page is normally fetched once.
 """
 import html
+import collections
 import json
+import threading
 import pathlib
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import re
@@ -26,7 +28,17 @@ STATS = ROOT / "data" / "albums-stats.json"
 PROJECT = ROOT / "data" / "project-cqkh42.json"
 LINKS = ROOT / "data" / "album-links.json"
 
-WORKERS = 8  # pages fetched at once
+WORKERS = 4  # pages fetched at once
+TRIES = 5
+STATUS = collections.Counter()  # how each fetch attempt went, for the summary
+_lock = threading.Lock()
+
+
+def note(what):
+    with _lock:
+        STATUS[what] += 1
+
+
 USER_AGENT = "Mozilla/5.0 (compatible; album-links-sync/1.0)"
 PAGE = re.compile(r"^https://1001albumsgenerator\.com/albums/[^/?#]+/[^/?#]+$")
 WIKI = re.compile(r"""href=["'](https://[a-z-]+\.wikipedia\.org/wiki/[^"'\s]+)["']""")
@@ -38,24 +50,45 @@ def find(pattern, page):
     return html.unescape(m.group(1)) if m else None
 
 
+# When the site says slow down, every worker waits, not just the one that was told.
+_calm_until = [0.0]
+
+
+def calm(seconds):
+    with _lock:
+        _calm_until[0] = max(_calm_until[0], time.time() + seconds)
+
+
+def wait_for_calm():
+    while (left := _calm_until[0] - time.time()) > 0:
+        time.sleep(left)
+
+
 def fetch(url):
     """The page's HTML, or None if it can't be had right now."""
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "text/html"})
-    for attempt in range(3):
+    for attempt in range(TRIES):
+        wait_for_calm()
         try:
             with urllib.request.urlopen(req, timeout=30) as r:
-                return r.read().decode("utf-8", "replace")
+                page = r.read().decode("utf-8", "replace")
+                note(r.status)
+                return page
         except urllib.error.HTTPError as e:
+            note(e.code)
             if e.code == 404:
                 return None
-            if e.code == 429 or e.code >= 500:
-                wait = int(e.headers.get("Retry-After") or 0) if (e.headers.get("Retry-After") or "").isdigit() else 0
-                wait = wait or 10 * (attempt + 1)
-                print(f"  {e.code} on {url}; waiting {wait}s", flush=True)
-                time.sleep(min(wait, 60))
+            if e.code in (403, 429) or e.code >= 500:
+                # 403 too: a rate limiter in front of the site may answer that way.
+                after = e.headers.get("Retry-After") or ""
+                wait = min(int(after) if after.isdigit() else 15 * (attempt + 1), 120)
+                print(f"  {e.code} on {url}; everyone waits {wait}s", flush=True)
+                calm(wait)
                 continue
+            print(f"  {e.code} on {url}; skipped", flush=True)
             return None
         except Exception as e:  # network trouble, a truncated response, anything: skip it
+            note(type(e).__name__)
             print(f"  {type(e).__name__}: {e} on {url}", flush=True)
             time.sleep(5)
     return None
@@ -108,6 +141,7 @@ def main():
     have = sum(1 for a in albums if (links.get(a.get("spotifyId")) or {}).get("wikipedia"))
     print(f"{len(todo) - failed} pages read, {failed} failed (tried again next run); "
           f"{found} new Wikipedia links, {have}/{len(albums)} albums now have one", flush=True)
+    print("Responses: " + ", ".join(f"{k}: {v}" for k, v in STATUS.most_common()), flush=True)
 
 
 def record(links, a, page):
