@@ -3,24 +3,29 @@
     python3 scripts/fetch_links.py
 
 The 1001 stats pool has no Wikipedia link, and the project history only has one for albums
-already generated, but every album's public page on 1001albumsgenerator.com links to both.
-So, for every album in data/albums-stats.json that has no Wikipedia link yet (new albums, and
-albums whose page had none last time), this fetches its page and reads the links off it.
+already generated. For every album in data/albums-stats.json still without a Wikipedia link
+(new albums, and ones not found last time), this looks in three places, cheapest first:
 
-Links from the project history are taken first, without a fetch. Pages are fetched a few at a
-time (backing off on 429/5xx), and a failed page is simply tried again next run: this script
-never fails the sync. The weekly workflow commits the file, so each page is normally fetched once.
+1. the project history (no request at all);
+2. Wikidata, in bulk: albums whose Wikidata item carries their Spotify album ID (P2205) and has an
+   English Wikipedia article, a few hundred albums per query;
+3. the album's public page on 1001albumsgenerator.com, which links to Wikipedia and Apple Music.
+   The site rate-limits hard (it answered 429 then 403 to 4 parallel requests), so pages are read
+   one at a time, slowing down on 429, stopping for the run on 403 (blocked), and stopping after
+   PAGE_BUDGET seconds. Whatever isn't reached is tried again next run.
+
+The script saves as it goes and never fails the sync. The weekly workflow commits the file, so
+each album is normally looked up once.
 """
-import html
 import collections
+import html
 import json
-import threading
 import pathlib
-from concurrent.futures import ThreadPoolExecutor, as_completed
 import re
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -28,21 +33,20 @@ STATS = ROOT / "data" / "albums-stats.json"
 PROJECT = ROOT / "data" / "project-cqkh42.json"
 LINKS = ROOT / "data" / "album-links.json"
 
-WORKERS = 4  # pages fetched at once
-TRIES = 5
-STATUS = collections.Counter()  # how each fetch attempt went, for the summary
-_lock = threading.Lock()
-
-
-def note(what):
-    with _lock:
-        STATUS[what] += 1
-
-
-USER_AGENT = "Mozilla/5.0 (compatible; album-links-sync/1.0)"
+USER_AGENT = "album-links-sync/1.0 (weekly GitHub Actions job; https://github.com/cqkh42/albums)"
+WIKIDATA = "https://query.wikidata.org/sparql"
+WIKIDATA_BATCH = 300
+PAGE_DELAY = 4.0      # seconds between 1001 pages, doubled after each 429 (up to MAX_DELAY)
+MAX_DELAY = 60.0
+PAGE_BUDGET = 20 * 60  # seconds of page reading per run
 PAGE = re.compile(r"^https://1001albumsgenerator\.com/albums/[^/?#]+/[^/?#]+$")
 WIKI = re.compile(r"""href=["'](https://[a-z-]+\.wikipedia\.org/wiki/[^"'\s]+)["']""")
 APPLE = re.compile(r"""href=["'](https://music\.apple\.com/[^"'\s]+)["']""")
+STATUS = collections.Counter()
+
+
+class Blocked(Exception):
+    """The site has stopped serving us for now."""
 
 
 def find(pattern, page):
@@ -50,110 +54,138 @@ def find(pattern, page):
     return html.unescape(m.group(1)) if m else None
 
 
-# When the site says slow down, every worker waits, not just the one that was told.
-_calm_until = [0.0]
-
-
-def calm(seconds):
-    with _lock:
-        _calm_until[0] = max(_calm_until[0], time.time() + seconds)
-
-
-def wait_for_calm():
-    while (left := _calm_until[0] - time.time()) > 0:
-        time.sleep(left)
-
-
-def fetch(url):
-    """The page's HTML, or None if it can't be had right now."""
-    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "text/html"})
-    for attempt in range(TRIES):
-        wait_for_calm()
-        try:
-            with urllib.request.urlopen(req, timeout=30) as r:
-                page = r.read().decode("utf-8", "replace")
-                note(r.status)
-                return page
-        except urllib.error.HTTPError as e:
-            note(e.code)
-            if e.code == 404:
-                return None
-            if e.code in (403, 429) or e.code >= 500:
-                # 403 too: a rate limiter in front of the site may answer that way.
-                after = e.headers.get("Retry-After") or ""
-                wait = min(int(after) if after.isdigit() else 15 * (attempt + 1), 120)
-                print(f"  {e.code} on {url}; everyone waits {wait}s", flush=True)
-                calm(wait)
-                continue
-            print(f"  {e.code} on {url}; skipped", flush=True)
-            return None
-        except Exception as e:  # network trouble, a truncated response, anything: skip it
-            note(type(e).__name__)
-            print(f"  {type(e).__name__}: {e} on {url}", flush=True)
-            time.sleep(5)
-    return None
-
-
 def save(links):
     LINKS.write_text(json.dumps(dict(sorted(links.items())), indent=1, ensure_ascii=False) + "\n")
+
+
+def missing(albums, links):
+    return [a for a in albums if a.get("spotifyId") and not (links.get(a["spotifyId"]) or {}).get("wikipedia")]
+
+
+def from_history(links):
+    if not PROJECT.exists():
+        return
+    for h in json.loads(PROJECT.read_text()).get("history") or []:
+        a = h.get("album") or {}
+        sid = a.get("spotifyId")
+        if not sid:
+            continue
+        entry = links.setdefault(sid, {})
+        if a.get("wikipediaUrl") and not entry.get("wikipedia"):
+            entry["wikipedia"] = a["wikipediaUrl"]
+        if a.get("appleMusicId") and not entry.get("appleMusic"):
+            entry["appleMusic"] = f"https://music.apple.com/album/{a['appleMusicId']}"
+
+
+def from_wikidata(todo, links):
+    """English Wikipedia articles for Spotify album IDs, via Wikidata. Returns how many it found."""
+    found = 0
+    ids = [a["spotifyId"] for a in todo if re.fullmatch(r"[0-9A-Za-z]{22}", a["spotifyId"])]
+    for start in range(0, len(ids), WIKIDATA_BATCH):
+        values = " ".join(f'"{i}"' for i in ids[start:start + WIKIDATA_BATCH])
+        query = ("SELECT ?sp ?article WHERE { VALUES ?sp { " + values + " } ?item wdt:P2205 ?sp . "
+                 "?article schema:about ?item ; schema:isPartOf <https://en.wikipedia.org/> . }")
+        req = urllib.request.Request(
+            WIKIDATA, data=urllib.parse.urlencode({"query": query}).encode(),
+            headers={"User-Agent": USER_AGENT, "Accept": "application/sparql-results+json",
+                     "Content-Type": "application/x-www-form-urlencoded"})
+        try:
+            with urllib.request.urlopen(req, timeout=60) as r:
+                rows = json.load(r)["results"]["bindings"]
+            STATUS["wikidata 200"] += 1
+        except Exception as e:
+            STATUS[f"wikidata {getattr(e, 'code', type(e).__name__)}"] += 1
+            print(f"  Wikidata query failed: {e}", flush=True)
+            continue
+        for row in rows:
+            sid, url = row["sp"]["value"], row["article"]["value"]
+            entry = links.setdefault(sid, {})
+            if not entry.get("wikipedia"):
+                entry["wikipedia"] = url
+                found += 1
+        time.sleep(1)
+    return found
+
+
+def fetch_page(url, delay):
+    """(html or None, delay to use next). Raises Blocked on 403."""
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "text/html"})
+    for _ in range(3):
+        try:
+            with urllib.request.urlopen(req, timeout=30) as r:
+                STATUS[f"page {r.status}"] += 1
+                return r.read().decode("utf-8", "replace"), delay
+        except urllib.error.HTTPError as e:
+            STATUS[f"page {e.code}"] += 1
+            if e.code == 403:
+                raise Blocked()
+            if e.code == 429 or e.code >= 500:
+                after = e.headers.get("Retry-After") or ""
+                delay = min(delay * 2, MAX_DELAY)
+                wait = min(int(after), 300) if after.isdigit() else delay * 2
+                print(f"  {e.code}; waiting {wait:.0f}s, then one page every {delay:.0f}s", flush=True)
+                time.sleep(wait)
+                continue
+            return None, delay  # 404 and the like: nothing to read
+        except Exception as e:  # network trouble, a truncated response, anything: skip it
+            STATUS[f"page {type(e).__name__}"] += 1
+            time.sleep(5)
+    return None, delay
+
+
+def from_pages(todo, links):
+    """Links read off the 1001 album pages. Returns (pages read, Wikipedia links found)."""
+    todo = [a for a in todo if PAGE.match(a.get("globalReviewsUrl") or "")]
+    read = found = 0
+    delay, deadline = PAGE_DELAY, time.time() + PAGE_BUDGET
+    for i, a in enumerate(todo):
+        if time.time() > deadline:
+            print(f"  page budget used up; {len(todo) - i} albums left for next run", flush=True)
+            break
+        if i:
+            time.sleep(delay)
+        try:
+            page, delay = fetch_page(a["globalReviewsUrl"], delay)
+        except Blocked:
+            print(f"  403 from 1001albumsgenerator.com: blocked for now; {len(todo) - i} albums left "
+                  "for next run", flush=True)
+            break
+        if page is None:
+            continue
+        read += 1
+        entry = links.setdefault(a["spotifyId"], {})
+        wiki, apple = find(WIKI, page), find(APPLE, page)
+        if apple and not entry.get("appleMusic"):
+            entry["appleMusic"] = apple
+        if wiki:
+            entry["wikipedia"] = wiki
+            found += 1
+        if read % 25 == 0:
+            save(links)
+            print(f"  {read} pages read, {found} Wikipedia links found", flush=True)
+    return read, found
 
 
 def main():
     albums = json.loads(STATS.read_text())["albums"]
     links = json.loads(LINKS.read_text()) if LINKS.exists() else {}
-
-    # Free links from the project history first.
-    if PROJECT.exists():
-        for h in json.loads(PROJECT.read_text()).get("history") or []:
-            a = h.get("album") or {}
-            sid = a.get("spotifyId")
-            if not sid:
-                continue
-            entry = links.setdefault(sid, {})
-            if a.get("wikipediaUrl") and not entry.get("wikipedia"):
-                entry["wikipedia"] = a["wikipediaUrl"]
-            if a.get("appleMusicId") and not entry.get("appleMusic"):
-                entry["appleMusic"] = f"https://music.apple.com/album/{a['appleMusicId']}"
-
-    todo = [a for a in albums
-            if a.get("spotifyId") and not (links.get(a["spotifyId"]) or {}).get("wikipedia")
-            and PAGE.match(a.get("globalReviewsUrl") or "")]
-    print(f"{len(albums)} albums; {len(todo)} without a Wikipedia link to look up", flush=True)
-
-    found = failed = 0
-    with ThreadPoolExecutor(WORKERS) as pool:
-        jobs = {pool.submit(fetch, a["globalReviewsUrl"]): a for a in todo}
-        for i, job in enumerate(as_completed(jobs), 1):
-            try:
-                page = job.result()
-                if page is None:
-                    failed += 1
-                else:
-                    found += record(links, jobs[job], page)
-            except Exception as e:
-                failed += 1
-                print(f"  skipped {jobs[job]['globalReviewsUrl']}: {e}", flush=True)
-            if i % 100 == 0:
-                save(links)
-                print(f"  {i}/{len(todo)} pages, {found} Wikipedia links found", flush=True)
-
-    save(links)
-    have = sum(1 for a in albums if (links.get(a.get("spotifyId")) or {}).get("wikipedia"))
-    print(f"{len(todo) - failed} pages read, {failed} failed (tried again next run); "
-          f"{found} new Wikipedia links, {have}/{len(albums)} albums now have one", flush=True)
-    print("Responses: " + ", ".join(f"{k}: {v}" for k, v in STATUS.most_common()), flush=True)
-
-
-def record(links, a, page):
-    """Store the links found on an album's page; 1 if it had a Wikipedia link."""
-    entry = links.setdefault(a["spotifyId"], {})
-    wiki, apple = find(WIKI, page), find(APPLE, page)
-    if apple and not entry.get("appleMusic"):
-        entry["appleMusic"] = apple
-    if wiki:
-        entry["wikipedia"] = wiki
-        return 1
-    return 0
+    from_history(links)
+    todo = missing(albums, links)
+    print(f"{len(albums)} albums; {len(todo)} without a Wikipedia link", flush=True)
+    try:
+        if todo:
+            n = from_wikidata(todo, links)
+            save(links)
+            todo = missing(albums, links)
+            print(f"Wikidata: {n} links found; {len(todo)} albums still without one", flush=True)
+        if todo:
+            read, n = from_pages(todo, links)
+            print(f"1001 pages: {read} read, {n} links found", flush=True)
+    finally:
+        save(links)
+        have = len(albums) - len(missing(albums, links))
+        print(f"{have}/{len(albums)} albums now have a Wikipedia link", flush=True)
+        print("Responses: " + ", ".join(f"{k}: {v}" for k, v in STATUS.most_common()), flush=True)
 
 
 if __name__ == "__main__":
