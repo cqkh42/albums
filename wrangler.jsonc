@@ -28,7 +28,7 @@
 		// read API stay public. Set the team domain, e.g. "https://<team>.cloudflareaccess.com",
 		// and the Access application's AUD tag. Until both are set, nobody can rate.
 		"ACCESS_TEAM_DOMAIN": "",
-		"ACCESS_AUD": ""
+		"ACCESS_AUD": "6bce59c81e467c8434bd0132cedebfba2a3decdecfd82e3bfd61ff906a293ca8"
 	},
 	// Pull request previews (`wrangler preview` in Workers Builds). They read the production
 	// database so the grid shows real ratings, but stay read-only: with the Access vars empty,
