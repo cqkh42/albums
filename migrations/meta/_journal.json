@@ -15,6 +15,13 @@
       "when": 1796512414871,
       "tag": "0001_seed_lists",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1796586710466,
+      "tag": "0002_album_links",
+      "breakpoints": true
     }
   ]
 }

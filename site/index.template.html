@@ -580,6 +580,7 @@
           const li = bySpotify.get(a.spotifyId);
           if (!li) continue;
           li.dataset.id = a.id;
+          if (a.wikipediaUrl) li.dataset.wiki = a.wikipediaUrl; // the card's Wikipedia button uses it
           setLocal(li, a);
         }
       } catch {

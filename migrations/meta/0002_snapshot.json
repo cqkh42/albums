@@ -1,0 +1,379 @@
+{
+  "version": "6",
+  "dialect": "sqlite",
+  "id": "1d98576b-ae92-4c47-a784-bcbe979f7457",
+  "prevId": "2f5bc7bf-5eed-4d50-abce-3b8276db29d5",
+  "tables": {
+    "album_lists": {
+      "name": "album_lists",
+      "columns": {
+        "album_id": {
+          "name": "album_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "list_id": {
+          "name": "list_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "external_id": {
+          "name": "external_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "url": {
+          "name": "url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "votes": {
+          "name": "votes",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "average_rating": {
+          "name": "average_rating",
+          "type": "real",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "controversial_score": {
+          "name": "controversial_score",
+          "type": "real",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "album_lists_list_id_idx": {
+          "name": "album_lists_list_id_idx",
+          "columns": [
+            "list_id"
+          ],
+          "isUnique": false
+        },
+        "album_lists_external_id_unique": {
+          "name": "album_lists_external_id_unique",
+          "columns": [
+            "list_id",
+            "external_id"
+          ],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {
+        "album_lists_album_id_albums_id_fk": {
+          "name": "album_lists_album_id_albums_id_fk",
+          "tableFrom": "album_lists",
+          "tableTo": "albums",
+          "columnsFrom": [
+            "album_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "album_lists_list_id_lists_id_fk": {
+          "name": "album_lists_list_id_lists_id_fk",
+          "tableFrom": "album_lists",
+          "tableTo": "lists",
+          "columnsFrom": [
+            "list_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "album_lists_album_id_list_id_pk": {
+          "columns": [
+            "album_id",
+            "list_id"
+          ],
+          "name": "album_lists_album_id_list_id_pk"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "album_lists_votes_nonneg": {
+          "name": "album_lists_votes_nonneg",
+          "value": "\"album_lists\".\"votes\" IS NULL OR \"album_lists\".\"votes\" >= 0"
+        },
+        "album_lists_average_rating_range": {
+          "name": "album_lists_average_rating_range",
+          "value": "\"album_lists\".\"average_rating\" IS NULL OR \"album_lists\".\"average_rating\" BETWEEN 0 AND 5"
+        }
+      }
+    },
+    "albums": {
+      "name": "albums",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "spotify_id": {
+          "name": "spotify_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "title": {
+          "name": "title",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "artist": {
+          "name": "artist",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "year": {
+          "name": "year",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "genres": {
+          "name": "genres",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'[]'"
+        },
+        "styles": {
+          "name": "styles",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'[]'"
+        },
+        "covers": {
+          "name": "covers",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'[]'"
+        },
+        "wikipedia_url": {
+          "name": "wikipedia_url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "apple_music_url": {
+          "name": "apple_music_url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "albums_spotify_id_unique": {
+          "name": "albums_spotify_id_unique",
+          "columns": [
+            "spotify_id"
+          ],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "albums_title_not_blank": {
+          "name": "albums_title_not_blank",
+          "value": "length(trim(\"albums\".\"title\")) > 0"
+        },
+        "albums_artist_not_blank": {
+          "name": "albums_artist_not_blank",
+          "value": "length(trim(\"albums\".\"artist\")) > 0"
+        },
+        "albums_year_range": {
+          "name": "albums_year_range",
+          "value": "\"albums\".\"year\" IS NULL OR \"albums\".\"year\" BETWEEN 1900 AND 2100"
+        },
+        "albums_genres_json": {
+          "name": "albums_genres_json",
+          "value": "json_valid(\"albums\".\"genres\") AND json_type(\"albums\".\"genres\") = 'array'"
+        },
+        "albums_styles_json": {
+          "name": "albums_styles_json",
+          "value": "json_valid(\"albums\".\"styles\") AND json_type(\"albums\".\"styles\") = 'array'"
+        },
+        "albums_covers_json": {
+          "name": "albums_covers_json",
+          "value": "json_valid(\"albums\".\"covers\") AND json_type(\"albums\".\"covers\") = 'array'"
+        },
+        "albums_wikipedia_url": {
+          "name": "albums_wikipedia_url",
+          "value": "\"albums\".\"wikipedia_url\" IS NULL OR \"albums\".\"wikipedia_url\" LIKE 'https://%.wikipedia.org/wiki/%'"
+        },
+        "albums_apple_music_url": {
+          "name": "albums_apple_music_url",
+          "value": "\"albums\".\"apple_music_url\" IS NULL OR \"albums\".\"apple_music_url\" LIKE 'https://music.apple.com/%'"
+        }
+      }
+    },
+    "lists": {
+      "name": "lists",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "slug": {
+          "name": "slug",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "url": {
+          "name": "url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "lists_slug_unique": {
+          "name": "lists_slug_unique",
+          "columns": [
+            "slug"
+          ],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "lists_slug_format": {
+          "name": "lists_slug_format",
+          "value": "\"lists\".\"slug\" GLOB '[a-z0-9]*' AND \"lists\".\"slug\" NOT GLOB '*[^a-z0-9-]*'"
+        }
+      }
+    },
+    "ratings": {
+      "name": "ratings",
+      "columns": {
+        "album_id": {
+          "name": "album_id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "rating": {
+          "name": "rating",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "favourite": {
+          "name": "favourite",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": false
+        },
+        "rated_at": {
+          "name": "rated_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "ratings_album_id_albums_id_fk": {
+          "name": "ratings_album_id_albums_id_fk",
+          "tableFrom": "ratings",
+          "tableTo": "albums",
+          "columnsFrom": [
+            "album_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "ratings_rating_range": {
+          "name": "ratings_rating_range",
+          "value": "\"ratings\".\"rating\" BETWEEN 1 AND 5"
+        },
+        "ratings_favourite_bool": {
+          "name": "ratings_favourite_bool",
+          "value": "\"ratings\".\"favourite\" IN (0, 1)"
+        },
+        "ratings_rated_at_iso": {
+          "name": "ratings_rated_at_iso",
+          "value": "\"ratings\".\"rated_at\" GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T*Z'"
+        }
+      }
+    }
+  },
+  "views": {},
+  "enums": {},
+  "_meta": {
+    "schemas": {},
+    "tables": {},
+    "columns": {}
+  },
+  "internal": {
+    "indexes": {}
+  }
+}
