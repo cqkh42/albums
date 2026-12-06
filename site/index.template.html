@@ -254,7 +254,7 @@
     <div class="field zoom"><span class="label">Size</span>
       <div class="slider surface">
         <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="9" cy="10" r="1.8"/><path d="M3 18l5.5-5.5 4 4 3-3L21 19"/></svg>
-        <input id="zoom" type="range" min="50" max="400" step="10" value="120" aria-label="Cover size">
+        <input id="zoom" type="range" min="0" max="10" step="1" value="5" aria-label="Cover size">
         <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="9" cy="10" r="1.8"/><path d="M3 18l5.5-5.5 4 4 3-3L21 19"/></svg>
       </div>
     </div>
@@ -386,27 +386,35 @@
       order.querySelector(`[data-act="${act}"]`)?.focus();
     });
 
-    function setZoom(v) {
-      document.documentElement.style.setProperty('--tile', v + 'px');
-      zoom.style.setProperty('--fill', ((v - zoom.min) / (zoom.max - zoom.min)) * 100 + '%');
+    // The slider moves in whole columns: each notch is one column fewer, so every
+    // part of it changes the grid. It runs from covers ~50px wide down to two
+    // across on a phone (three or more on a wide screen, where covers top out
+    // near 400px). The chosen size is remembered as a cover width, so it carries
+    // over sensibly when the window is rotated or resized.
+    let wanted = +(localStorage.getItem('albums.zoom') || 120);
+    let most = 0, fewest = 0;
+    const width = () => grid.clientWidth || document.documentElement.clientWidth;
+    function setCols(n) {
+      grid.style.gridTemplateColumns = `repeat(${n}, minmax(0, 1fr))`;
+      zoom.style.setProperty('--fill', (+zoom.max ? (zoom.value / zoom.max) * 100 : 0) + '%');
+      zoom.setAttribute('aria-valuetext', `${n} across`);
     }
-    // The largest useful size is about two covers across, so a phone's slider
-    // isn't mostly spent on sizes where one cover already fills the screen.
-    // The chosen size is kept, and comes back if the window grows again.
-    let wanted = +(localStorage.getItem('albums.zoom') || zoom.value);
     function fitZoom() {
-      const step = +zoom.step, min = +zoom.min;
-      const width = document.documentElement.clientWidth;
-      zoom.max = Math.max(min + step * 4, Math.min(400, Math.floor(width / 2 / step) * step));
-      zoom.value = Math.min(wanted, +zoom.max);
-      setZoom(zoom.value);
+      const w = width();
+      fewest = Math.max(2, Math.floor(w / 400));
+      most = Math.max(fewest + 1, Math.floor(w / 50));
+      zoom.min = 0; zoom.max = most - fewest; zoom.step = 1;
+      const n = Math.min(most, Math.max(fewest, Math.round(w / wanted)));
+      zoom.value = most - n;
+      setCols(n);
     }
     fitZoom();
     addEventListener('resize', fitZoom);
     zoom.addEventListener('input', () => {
-      wanted = +zoom.value;
-      setZoom(zoom.value);
-      localStorage.setItem('albums.zoom', zoom.value);
+      const n = most - zoom.value;
+      wanted = Math.round(width() / n);
+      setCols(n);
+      localStorage.setItem('albums.zoom', wanted);
     });
 
     const onScroll = () => header.classList.toggle('scrolled', window.scrollY > 4);
