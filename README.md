@@ -24,18 +24,22 @@ CHECK constraints and foreign keys in D1 back up the API validation.
 
 ## API
 
+Reads are public; writes live under `/api/admin`, which Cloudflare Access protects.
+
 | Method | Path | |
 | --- | --- | --- |
 | GET | `/api/albums?list=1001albums` | Albums on a list, with rating and favourite |
 | GET | `/api/ratings` | All ratings |
 | GET | `/api/ratings/:albumId` | One rating (404 if unrated) |
-| PUT | `/api/ratings/:albumId` | `{"rating": 1-5, "favourite"?: bool}`; `favourite` is kept if left out, and `rated_at` moves only when the stars change |
-| DELETE | `/api/ratings/:albumId` | Remove a rating |
-| GET | `/api/me` | Who Access says you are, and whether you can write |
+| GET | `/api/me` | Who is signed in, whether they can rate, and the sign-in/out links |
+| PUT | `/api/admin/ratings/:albumId` | `{"rating": 1-5, "favourite"?: bool}`; `favourite` is kept if left out, and `rated_at` moves only when the stars change |
+| DELETE | `/api/admin/ratings/:albumId` | Remove a rating |
 
 ### Access
 
-Set `ACCESS_TEAM_DOMAIN` (e.g. `https://<team>.cloudflareaccess.com`) and `ACCESS_AUD` (the Access application's Audience tag) in `wrangler.jsonc`. Then every `/api` request needs a valid Access JWT. Until both are set, the API is read-only.
+The site and its ratings are public; only signed-in users can rate. One Access application (self-hosted) on `albums.jack.cooper-mcewan.com` covers two paths, `/login` and `/api/admin/*`, with an Allow policy for my email. Leave its *Cookie Path Attribute* off, so the sign-in cookie is sent across the whole site and the page can tell I'm signed in.
+
+`/login` just redirects home once Access has signed you in. The Worker verifies the Access JWT itself (header on protected paths, `CF_Authorization` cookie elsewhere) against `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` in `wrangler.jsonc`. Until both are set, nobody can rate.
 
 ## Sync from 1001
 

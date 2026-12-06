@@ -3,7 +3,7 @@ import { and, eq, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
-import { requireAccess } from './auth';
+import { accessConfigured, accessUser, devWrites, requireAccess } from './auth';
 import type { AppEnv } from './env';
 import { albumLists, albums, lists, ratings } from './schema';
 import { albumIdParam, listQuery, ratingBody } from './validation';
@@ -25,9 +25,8 @@ const invalid = (result: { success: boolean; error?: { issues: unknown[] } }) =>
   }
 };
 
+/** Read-only and public: anyone can see the albums and ratings. */
 const api = new Hono<AppEnv>()
-  .use(requireAccess)
-
   /** Every album on a list (default 1001albums), with its rating if there is one. */
   .get('/albums', zValidator('query', listQuery, invalid), async (c) => {
     const db = drizzle(c.env.DB);
@@ -65,6 +64,20 @@ const api = new Hono<AppEnv>()
     return c.json(row);
   })
 
+  /** Who is signed in, if anyone, and whether they can rate. loginUrl is null until Access is set up. */
+  .get('/me', async (c) => {
+    const user = await accessUser(c);
+    return c.json({
+      user: user ?? null,
+      canWrite: Boolean(user) || devWrites(c),
+      loginUrl: accessConfigured(c) ? '/login' : null,
+      logoutUrl: user ? '/cdn-cgi/access/logout' : null,
+    });
+  });
+
+/** Writes, behind Cloudflare Access (/api/admin/* is an Access-protected path) and the Worker's own check. */
+const admin = new Hono<AppEnv>()
+  .use(requireAccess)
   /**
    * Rate an album, or change its rating or favourite flag. favourite is kept when left out.
    * rated_at moves only when the star rating changes, so favouriting doesn't count as re-rating.
@@ -97,14 +110,16 @@ const api = new Hono<AppEnv>()
     const { albumId } = c.req.valid('param');
     await db.delete(ratings).where(eq(ratings.albumId, albumId));
     return c.body(null, 204);
-  })
+  });
 
-  .get('/me', (c) => c.json({ user: c.get('user') ?? null, canWrite: Boolean(c.get('user')) || c.env.ALLOW_UNAUTHENTICATED_WRITES === 'true' }));
 
 const app = new Hono<AppEnv>()
+  .route('/api/admin', admin)
   .route('/api', api)
+  // An Access-protected path: by the time a request gets here, Access has signed the user in.
+  .get('/login', (c) => c.redirect('/', 302))
   .all('/api/*', (c) => c.json({ error: 'Not found' }, 404))
-  // Only /api/* reaches the Worker (run_worker_first); this is a fallback for anything else.
+  // Only /api/* and /login reach the Worker (run_worker_first); this is a fallback for anything else.
   .all('*', (c) => c.env.ASSETS.fetch(c.req.raw));
 
 app.onError((err, c) => {
@@ -117,4 +132,5 @@ app.onError((err, c) => {
 });
 
 export type Api = typeof api;
+export type AdminApi = typeof admin;
 export default app;

@@ -9,8 +9,8 @@
 	"assets": {
 		"directory": "./_site",
 		"binding": "ASSETS",
-		// The grid is static; only the ratings API runs the Worker.
-		"run_worker_first": ["/api/*"]
+		// The grid is static; only the ratings API and the sign-in redirect run the Worker.
+		"run_worker_first": ["/api/*", "/login"]
 	},
 	"build": {
 		"command": "python3 scripts/build.py"
@@ -24,9 +24,9 @@
 		}
 	],
 	"vars": {
-		// Set both once Cloudflare Access protects the site (Zero Trust > Access > Applications):
-		// the team domain, e.g. "https://<team>.cloudflareaccess.com", and the application's AUD tag.
-		// Until then the API is read-only.
+		// Cloudflare Access protects only /login and /api/admin/* (the writes); the site and the
+		// read API stay public. Set the team domain, e.g. "https://<team>.cloudflareaccess.com",
+		// and the Access application's AUD tag. Until both are set, nobody can rate.
 		"ACCESS_TEAM_DOMAIN": "",
 		"ACCESS_AUD": ""
 	},
