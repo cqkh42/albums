@@ -136,6 +136,11 @@
     .badge .fav { color: #ff5c7a; }
     .badge .star { color: #ffd23f; }
     li[hidden] { display: none; }
+    /* Sorting by rating: a full-width row between rated and unrated albums */
+    li.divider {
+      grid-column: 1 / -1; aspect-ratio: auto; background: none;
+      padding: 28px 12px 12px; font-size: 13px; font-weight: 600; color: var(--muted);
+    }
     .filter { flex: 1 1 160px; }
     .filter[hidden] { display: none; }
 
@@ -249,7 +254,7 @@
     <div class="field zoom"><span class="label">Size</span>
       <div class="slider surface">
         <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="9" cy="10" r="1.8"/><path d="M3 18l5.5-5.5 4 4 3-3L21 19"/></svg>
-        <input id="zoom" type="range" min="50" max="400" step="10" value="120" aria-label="Cover size">
+        <input id="zoom" type="range" min="0" max="10" step="1" value="5" aria-label="Cover size">
         <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="9" cy="10" r="1.8"/><path d="M3 18l5.5-5.5 4 4 3-3L21 19"/></svg>
       </div>
     </div>
@@ -348,9 +353,23 @@
         `<button type="button" data-act="desc" aria-pressed="${!ascending}" title="${d}">${icon.down}<span>${d}</span></button>`;
     }
 
+    // When sorted by rating, a labelled row marks where the unrated albums start.
+    const divider = document.createElement('li');
+    divider.className = 'divider';
+    function placeDivider() {
+      divider.remove();
+      if (sort.value !== 'rating') return;
+      const shown = [...grid.children].filter(li => !li.hidden);
+      const unrated = shown.filter(li => !li.dataset.rating);
+      if (!unrated.length || unrated.length === shown.length) return;
+      divider.textContent = `Not rated yet · ${unrated.length}`;
+      grid.insertBefore(divider, unrated[0]);
+    }
+
     function render() {
       const k = sort.value;
       grid.append(...(k === 'random' ? shuffle(tiles.slice()) : tiles.slice().sort(compare(k))));
+      placeDivider();
       drawOrder();
       window.scrollTo(0, 0);
     }
@@ -367,14 +386,36 @@
       order.querySelector(`[data-act="${act}"]`)?.focus();
     });
 
-    function setZoom(v) {
-      document.documentElement.style.setProperty('--tile', v + 'px');
-      zoom.style.setProperty('--fill', ((v - zoom.min) / (zoom.max - zoom.min)) * 100 + '%');
+    // The slider moves in whole columns: each notch is one column fewer, so every
+    // part of it changes the grid. It runs from covers ~50px wide down to one
+    // across on a phone (three or more on a wide screen, where covers top out
+    // near 400px). The chosen size is remembered as a cover width, so it carries
+    // over sensibly when the window is rotated or resized.
+    let wanted = +(localStorage.getItem('albums.zoom') || 120);
+    let most = 0, fewest = 0;
+    const width = () => grid.clientWidth || document.documentElement.clientWidth;
+    function setCols(n) {
+      grid.style.gridTemplateColumns = `repeat(${n}, minmax(0, 1fr))`;
+      zoom.style.setProperty('--fill', (+zoom.max ? (zoom.value / zoom.max) * 100 : 0) + '%');
+      zoom.setAttribute('aria-valuetext', `${n} across`);
     }
-    const saved = localStorage.getItem('albums.zoom');
-    if (saved) zoom.value = saved;
-    setZoom(zoom.value);
-    zoom.addEventListener('input', () => { setZoom(zoom.value); localStorage.setItem('albums.zoom', zoom.value); });
+    function fitZoom() {
+      const w = width();
+      fewest = Math.max(1, Math.floor(w / 400));
+      most = Math.max(fewest + 1, Math.floor(w / 50));
+      zoom.min = 0; zoom.max = most - fewest; zoom.step = 1;
+      const n = Math.min(most, Math.max(fewest, Math.round(w / wanted)));
+      zoom.value = most - n;
+      setCols(n);
+    }
+    fitZoom();
+    addEventListener('resize', fitZoom);
+    zoom.addEventListener('input', () => {
+      const n = most - zoom.value;
+      wanted = Math.round(width() / n);
+      setCols(n);
+      localStorage.setItem('albums.zoom', wanted);
+    });
 
     const onScroll = () => header.classList.toggle('scrolled', window.scrollY > 4);
     addEventListener('scroll', onScroll, { passive: true });
@@ -411,6 +452,7 @@
       for (const li of tiles) {
         li.hidden = f === 'rated' ? !li.dataset.rating : f === 'unrated' ? !!li.dataset.rating : f === 'favourite' ? !li.dataset.fav : false;
       }
+      placeDivider();
     }
 
     function setLocal(li, r) {
@@ -477,7 +519,7 @@
           : `Couldn't save: ${err.message}`;
       }
       if (current === li) drawDialog();
-      if (filter.value !== 'all') applyFilter();
+      if (filter.value !== 'all') applyFilter(); else placeDivider();
     }
 
     starBox.addEventListener('click', e => {
