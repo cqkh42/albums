@@ -117,7 +117,19 @@ const app = new Hono<AppEnv>()
   .route('/api/admin', admin)
   .route('/api', api)
   // An Access-protected path: by the time a request gets here, Access has signed the user in.
-  .get('/login', (c) => c.redirect('/', 302))
+  // Without a valid token, Access isn't covering /login, so say so instead of bouncing home silently.
+  .get('/login', async (c) => {
+    if (await accessUser(c)) return c.redirect('/', 302);
+    return c.html(
+      `<!DOCTYPE html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Sign in</title>` +
+        `<body style="font:15px/1.5 system-ui,sans-serif;background:#0e0e0f;color:#f1f1f2;max-width:34rem;margin:15vh auto;padding:0 20px">` +
+        `<h1 style="font-size:20px">Sign-in isn't set up</h1>` +
+        `<p>This page should be protected by Cloudflare Access, but the request reached the site without an Access sign-in. ` +
+        `Check that the Access application includes <code>${new URL(c.req.url).host}/login</code> and that its AUD tag matches the site's settings.</p>` +
+        `<p><a style="color:inherit" href="/">Back to the albums</a></p>`,
+      503,
+    );
+  })
   .all('/api/*', (c) => c.json({ error: 'Not found' }, 404))
   // Only /api/* and /login reach the Worker (run_worker_first); this is a fallback for anything else.
   .all('*', (c) => c.env.ASSETS.fetch(c.req.raw));
