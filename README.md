@@ -46,7 +46,7 @@ The site and its ratings are public; only signed-in users can rate. One Access a
 
 The workflow runs every Monday and can be run by hand from the Actions tab. It applies pending migrations, upserts albums and stats, takes albums that left the pool off the list (keeping them and any rating), adds 1001 ratings only for albums not yet rated here, and commits refreshed snapshots so the grid redeploys. It needs the repository secret `CLOUDFLARE_API_TOKEN` (Account > D1 > Edit) and the repository variable `CLOUDFLARE_ACCOUNT_ID`.
 
-The API has no Wikipedia link for most albums, so `scripts/fetch_links.py` reads the Wikipedia and Apple Music links off each album's public 1001 page into `data/album-links.json`, which the sync stores in D1 (`albums.wikipedia_url`, `albums.apple_music_url`). Each run it fetches the page of every album that still has no Wikipedia link, eight at a time. The first run looks up ~800 albums in a few minutes. After that it only looks up new albums and ones whose page had no link.
+The API has no Wikipedia link for most albums, so `scripts/fetch_links.py` reads the Wikipedia and Apple Music links off each album's public 1001 page into `data/album-links.json`, which the sync stores in D1 (`albums.wikipedia_url`, `albums.apple_music_url`). Each run it fetches the page of every album that still has no Wikipedia link, four at a time, all pausing when the site asks them to slow down. The first run looks up ~800 albums in a few minutes. After that it only looks up new albums and ones whose page had no link.
 
 ## Local development
 
