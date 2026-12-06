@@ -53,10 +53,10 @@ jobs:
           curl -fsS --retry 3 https://1001albumsgenerator.com/api/v1/projects/cqkh42 -o data/project-cqkh42.json
 
       # Reads each album's Wikipedia and Apple Music links off its 1001 page, for every album
-      # still without a Wikipedia link (all ~1100 on the first run, ~40 min; few after that).
+      # still without a Wikipedia link (~800 on the first run, a few minutes; few after that).
       - name: Look up album links
         if: github.event_name != 'push'
-        timeout-minutes: 90
+        timeout-minutes: 30
         run: python3 scripts/fetch_links.py
 
       - name: Write sync SQL

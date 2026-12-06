@@ -7,13 +7,14 @@ already generated, but every album's public page on 1001albumsgenerator.com link
 So, for every album in data/albums-stats.json that has no Wikipedia link yet (new albums, and
 albums whose page had none last time), this fetches its page and reads the links off it.
 
-Links from the project history are taken first, without a fetch. Pages are fetched one at a
-time, a couple of seconds apart, and a failed page is simply tried again next run: this script
+Links from the project history are taken first, without a fetch. Pages are fetched a few at a
+time (backing off on 429/5xx), and a failed page is simply tried again next run: this script
 never fails the sync. The weekly workflow commits the file, so each page is normally fetched once.
 """
 import html
 import json
 import pathlib
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import re
 import sys
 import time
@@ -25,7 +26,7 @@ STATS = ROOT / "data" / "albums-stats.json"
 PROJECT = ROOT / "data" / "project-cqkh42.json"
 LINKS = ROOT / "data" / "album-links.json"
 
-DELAY = 2.0  # seconds between page fetches
+WORKERS = 8  # pages fetched at once
 USER_AGENT = "Mozilla/5.0 (compatible; album-links-sync/1.0)"
 PAGE = re.compile(r"^https://1001albumsgenerator\.com/albums/[^/?#]+/[^/?#]+$")
 WIKI = re.compile(r"""href=["'](https://[a-z-]+\.wikipedia\.org/wiki/[^"'\s]+)["']""")
@@ -86,26 +87,31 @@ def main():
     print(f"{len(albums)} albums; {len(todo)} without a Wikipedia link to look up", flush=True)
 
     found = 0
-    for i, a in enumerate(todo, 1):
-        if i > 1:
-            time.sleep(DELAY)
-        page = fetch(a["globalReviewsUrl"])
-        if page is None:
-            continue
-        entry = links.setdefault(a["spotifyId"], {})
-        wiki, apple = find(WIKI, page), find(APPLE, page)
-        if wiki:
-            entry["wikipedia"] = wiki
-            found += 1
-        if apple and not entry.get("appleMusic"):
-            entry["appleMusic"] = apple
-        if i % 50 == 0:
-            save(links)
-            print(f"  {i}/{len(todo)} pages, {found} Wikipedia links found", flush=True)
+    with ThreadPoolExecutor(WORKERS) as pool:
+        jobs = {pool.submit(fetch, a["globalReviewsUrl"]): a for a in todo}
+        for i, job in enumerate(as_completed(jobs), 1):
+            found += record(links, jobs[job], job.result())
+            if i % 100 == 0:
+                save(links)
+                print(f"  {i}/{len(todo)} pages, {found} Wikipedia links found", flush=True)
 
     save(links)
     have = sum(1 for a in albums if (links.get(a.get("spotifyId")) or {}).get("wikipedia"))
     print(f"Found {found} new Wikipedia links; {have}/{len(albums)} albums now have one", flush=True)
+
+
+def record(links, a, page):
+    """Store the links found on an album's page; 1 if it had a Wikipedia link."""
+    if page is None:
+        return 0
+    entry = links.setdefault(a["spotifyId"], {})
+    wiki, apple = find(WIKI, page), find(APPLE, page)
+    if apple and not entry.get("appleMusic"):
+        entry["appleMusic"] = apple
+    if wiki:
+        entry["wikipedia"] = wiki
+        return 1
+    return 0
 
 
 if __name__ == "__main__":
