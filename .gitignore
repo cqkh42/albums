@@ -128,3 +128,8 @@ dmypy.json
 _site/
 .wrangler/
 node_modules/
+
+node_modules/
+.wrangler/
+.dev.vars
+seed/

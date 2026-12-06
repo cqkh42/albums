@@ -3,11 +3,46 @@
 	// Deployed by Cloudflare Workers Builds on every push to main (same setup as cqkh42/cv).
 	// The name must match the Worker's name in the Cloudflare dashboard.
 	"name": "albums",
+	"main": "src/index.ts",
 	"compatibility_date": "2026-12-05",
+	"observability": { "enabled": true },
 	"assets": {
-		"directory": "./_site"
+		"directory": "./_site",
+		"binding": "ASSETS",
+		// The grid is static; only the ratings API runs the Worker.
+		"run_worker_first": ["/api/*"]
 	},
 	"build": {
 		"command": "python3 scripts/build.py"
+	},
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "albums",
+			"database_id": "0b36c750-4afc-489f-b68d-0aae0f6001f9",
+			"migrations_dir": "migrations"
+		}
+	],
+	"vars": {
+		// Set both once Cloudflare Access protects the site (Zero Trust > Access > Applications):
+		// the team domain, e.g. "https://<team>.cloudflareaccess.com", and the application's AUD tag.
+		// Until then the API is read-only.
+		"ACCESS_TEAM_DOMAIN": "",
+		"ACCESS_AUD": ""
+	},
+	// Pull request previews (`wrangler preview` in Workers Builds). They read the production
+	// database so the grid shows real ratings, but stay read-only: with the Access vars empty,
+	// the API refuses every write.
+	"previews": {
+		"vars": {
+			"ACCESS_TEAM_DOMAIN": "",
+			"ACCESS_AUD": ""
+		},
+		"d1_databases": [
+			{
+				"binding": "DB",
+				"database_id": "0b36c750-4afc-489f-b68d-0aae0f6001f9"
+			}
+		]
 	}
 }
