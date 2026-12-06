@@ -165,7 +165,18 @@
     .stars:hover button { color: rgba(255, 255, 255, .22); }
     .stars:hover button.hover { color: #ffe27a; }
     .heart[aria-pressed="true"] { color: #ff5c7a; }
-    .stars button:disabled, .heart:disabled { cursor: not-allowed; opacity: .5; }
+    .stars button:disabled, .heart:disabled { cursor: default; }
+    .stars button:disabled:hover, .heart:disabled:hover { background: transparent; }
+    .stars button:disabled:active, .heart:disabled:active { transform: none; }
+    .heart[hidden] { display: none; }
+    .account {
+      flex: 0 0 auto; align-self: flex-end; margin-left: auto;
+      display: flex; align-items: center; height: 36px; padding: 0 2px;
+      font-size: 13px; font-weight: 500; color: var(--muted); white-space: nowrap;
+    }
+    .account[hidden] { display: none; }
+    .account a { display: inline; width: auto; height: auto; color: var(--text); }
+    .account a:hover { text-decoration: underline; }
     .d-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; }
     .d-actions a { display: inline; width: auto; height: auto; margin-left: auto; color: var(--muted); white-space: nowrap; }
     .d-actions a:hover { color: var(--text); }
@@ -223,6 +234,7 @@
         <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="9" cy="10" r="1.8"/><path d="M3 18l5.5-5.5 4 4 3-3L21 19"/></svg>
       </div>
     </div>
+    <div class="account" id="account" hidden></div>
   </header>
   <main>
     <ul id="grid">
@@ -399,9 +411,11 @@
         b.classList.toggle('on', n <= r);
         b.setAttribute('aria-pressed', String(n === r));
         b.disabled = !canWrite;
+        b.tabIndex = canWrite ? 0 : -1;
       });
       heart.setAttribute('aria-pressed', String(!!li.dataset.fav));
       heart.disabled = !canWrite || !r;
+      heart.hidden = !canWrite && !li.dataset.fav; // visitors only see the heart on favourites
       heart.title = r ? 'Favourite' : 'Rate it first to favourite it';
       clearBtn.hidden = !canWrite || !r;
     }
@@ -420,7 +434,7 @@
       dialog.querySelector('.d-title').textContent = li.dataset.name;
       dialog.querySelector('.d-meta').textContent = [li.dataset.artist, li.dataset.year].filter(Boolean).join(' · ');
       dialog.querySelector('.d-link').href = li.querySelector('a').href;
-      note.textContent = canWrite ? '' : 'Ratings are read-only until you sign in through Cloudflare Access.';
+      note.textContent = !canWrite && !li.dataset.rating ? 'Not rated yet.' : '';
       drawDialog();
       dialog.showModal();
     }
@@ -431,14 +445,17 @@
       if (current === li) drawDialog();
       note.textContent = '';
       try {
-        const res = await fetch(`/api/ratings/${li.dataset.id}`, body
+        const res = await fetch(`/api/admin/ratings/${li.dataset.id}`, body
           ? { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }
           : { method: 'DELETE' });
         if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
         if (body) setLocal(li, await res.json());
       } catch (err) {
         setLocal(li, before);
-        note.textContent = `Couldn't save: ${err.message}`;
+        // An expired Access session answers with a redirect to the sign-in page, which fetch can't follow.
+        note.textContent = err instanceof TypeError
+          ? "Couldn't save. Your sign-in may have expired: reload the page and sign in again."
+          : `Couldn't save: ${err.message}`;
       }
       if (current === li) drawDialog();
       if (filter.value !== 'all') applyFilter();
@@ -462,12 +479,22 @@
     dialog.addEventListener('close', () => { current?.querySelector('a')?.focus(); current = null; });
     filter.addEventListener('change', () => { applyFilter(); window.scrollTo(0, 0); });
 
+    function drawAccount(me) {
+      const box = document.getElementById('account');
+      const link = (href, text) => { const a = document.createElement('a'); a.href = href; a.textContent = text; return a; };
+      box.replaceChildren();
+      if (me.user && me.logoutUrl) box.append(link(me.logoutUrl, 'Sign out'));
+      else if (!me.canWrite && me.loginUrl) box.append(link(me.loginUrl, 'Sign in'));
+      box.hidden = !box.childElementCount;
+    }
+
     async function loadRatings() {
       if (location.protocol === 'file:') return;
       try {
         const [albums, me] = await Promise.all(['/api/albums', '/api/me'].map(u =>
           fetch(u, { headers: { accept: 'application/json' } }).then(r => (r.ok ? r.json() : Promise.reject(r.status)))));
         canWrite = !!me.canWrite;
+        drawAccount(me);
         for (const a of albums) {
           const li = bySpotify.get(a.spotifyId);
           if (!li) continue;
