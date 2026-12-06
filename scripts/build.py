@@ -12,11 +12,13 @@ import shutil
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 DATA = ROOT / "data" / "albums-stats.json"
+# The project history carries each generated album's Wikipedia URL; the stats pool doesn't.
+PROJECT = ROOT / "data" / "project-cqkh42.json"
 TEMPLATE = ROOT / "site" / "index.template.html"
 OUT = ROOT / "_site"
 
 
-def tile(album):
+def tile(album, wiki):
     images = sorted(album.get("images") or [], key=lambda i: i["width"])
     name = album.get("name", "")
     artist = album.get("artist", "")
@@ -36,12 +38,20 @@ def tile(album):
     href = album.get("globalReviewsUrl") or "#"
     data = (f'data-spotify="{esc(album.get("spotifyId") or "")}" '
             f'data-artist="{esc(artist)}" data-name="{esc(name)}" data-year="{esc(year)}"')
+    if wiki.get(album.get("spotifyId")):
+        data += f' data-wiki="{esc(wiki[album["spotifyId"]])}"'
     return f'<li {data}><a href="{esc(href)}" title="{esc(label)}">{img}</a></li>'
 
 
 def main():
     albums = json.loads(DATA.read_text())["albums"]
-    tiles = "\n".join(tile(a) for a in albums)
+    wiki = {}
+    if PROJECT.exists():
+        for h in json.loads(PROJECT.read_text()).get("history") or []:
+            a = h.get("album") or {}
+            if a.get("spotifyId") and a.get("wikipediaUrl"):
+                wiki[a["spotifyId"]] = a["wikipediaUrl"]
+    tiles = "\n".join(tile(a, wiki) for a in albums)
     page = TEMPLATE.read_text().replace("{{TILES}}", tiles)
     if OUT.exists():
         shutil.rmtree(OUT)
