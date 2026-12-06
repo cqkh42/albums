@@ -200,6 +200,22 @@
       font-size: 13px; font-weight: 500; color: var(--muted); white-space: nowrap;
     }
     .account[hidden] { display: none; }
+    /* A little tab hangs from the middle of the bar's bottom edge. It folds the whole bar away,
+       leaving just the tab peeking down from the top of the screen; tapping it brings the bar back. */
+    .fold {
+      position: absolute; top: 100%; left: 50%; transform: translateX(-50%);
+      display: grid; place-items: center; width: 56px; height: 20px; padding: 0 0 2px;
+      background: var(--bar); -webkit-backdrop-filter: saturate(160%) blur(18px); backdrop-filter: saturate(160%) blur(18px);
+      border: 1px solid var(--line); border-top: 0; border-radius: 0 0 14px 14px;
+      color: var(--muted); cursor: pointer; transition: color .15s;
+    }
+    /* A bigger invisible target than the tab itself, for thumbs. */
+    .fold::before { content: ""; position: absolute; inset: -6px -14px -14px; }
+    .fold svg { transition: transform .25s var(--ease); }
+    header.folded { padding: 0; border-bottom: 0; background: none; box-shadow: none;
+      -webkit-backdrop-filter: none; backdrop-filter: none; }
+    header.folded > :not(.fold) { display: none !important; }
+    header.folded .fold svg { transform: rotate(180deg); }
     .account a { display: inline; width: auto; height: auto; color: var(--text); }
     /* Hover styles only where there's a real pointer: a tap on a phone leaves :hover stuck on
        whatever ends up under the finger, such as the 1001 link after the card opens. */
@@ -210,6 +226,7 @@
       .d-actions a:hover, .linkish:hover { color: var(--text); }
       .d-close:hover { background: rgba(14, 14, 15, .85); }
       .account a:hover { text-decoration: underline; }
+      .fold:hover { color: var(--text); }
     }
     .d-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; }
     .d-actions a { display: inline; width: auto; height: auto; margin-left: auto; color: var(--muted); white-space: nowrap; }
@@ -278,6 +295,9 @@
       </div>
     </div>
     <div class="account" id="account" hidden></div>
+    <button type="button" class="fold" id="fold" aria-expanded="true" title="Hide controls" aria-label="Hide controls">
+      <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </button>
   </header>
   <main>
     <ul id="grid">
@@ -451,6 +471,20 @@
       wanted = Math.round(width() / n);
       setCols(n);
       localStorage.setItem('albums.zoom', wanted);
+    });
+
+    // The chevron folds the controls away (remembered between visits).
+    const fold = document.getElementById('fold');
+    function setFolded(on) {
+      header.classList.toggle('folded', on);
+      fold.setAttribute('aria-expanded', String(!on));
+      fold.title = fold.ariaLabel = on ? 'Show controls' : 'Hide controls';
+    }
+    setFolded(localStorage.getItem('albums.folded') === '1');
+    fold.addEventListener('click', () => {
+      const on = !header.classList.contains('folded');
+      setFolded(on);
+      localStorage.setItem('albums.folded', on ? '1' : '0');
     });
 
     const onScroll = () => header.classList.toggle('scrolled', window.scrollY > 4);
