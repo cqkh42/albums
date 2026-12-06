@@ -178,10 +178,11 @@
     .stars button:disabled:hover, .heart:disabled:hover { background: transparent; }
     .stars button:disabled:active, .heart:disabled:active { transform: none; }
     .heart[hidden] { display: none; }
-    .d-side { display: flex; align-items: center; gap: 4px; margin-left: auto; }
+    .d-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .d-head > div { min-width: 0; }
     .spotify {
       display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%;
-      color: #1ed760; transition: background .12s, transform .12s var(--ease);
+      flex: 0 0 auto; margin-right: -6px; color: #1ed760; transition: background .12s, transform .12s var(--ease);
     }
     .spotify:active { transform: scale(.9); }
     .spotify[hidden] { display: none; }
@@ -276,16 +277,16 @@
     <img class="d-cover" alt="">
     <button type="button" class="d-close" data-act="close" aria-label="Close"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
     <div class="d-body">
-      <div>
-        <h2 class="d-title" id="d-title"></h2>
-        <p class="d-meta"></p>
+      <div class="d-head">
+        <div>
+          <h2 class="d-title" id="d-title"></h2>
+          <p class="d-meta"></p>
+        </div>
+        <a class="spotify" href="#" target="_blank" rel="noopener" aria-label="Open on Spotify" title="Open on Spotify"><svg width="28" height="28" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 0C5.4 0 0 5.4 0 12s5.4 12 12 12 12-5.4 12-12S18.66 0 12 0zm5.521 17.34c-.24.359-.66.48-1.021.24-2.82-1.74-6.36-2.101-10.561-1.141-.418.122-.779-.179-.899-.539-.12-.421.18-.78.54-.9 4.56-1.021 8.52-.6 11.64 1.32.42.18.479.659.301 1.02zm1.44-3.3c-.301.42-.841.6-1.262.3-3.239-1.98-8.159-2.58-11.939-1.38-.479.12-1.02-.12-1.14-.6-.12-.48.12-1.021.6-1.141C9.6 9.9 15 10.561 18.72 12.84c.361.181.54.78.241 1.2zm.12-3.36C15.24 8.4 8.82 8.16 5.16 9.301c-.6.179-1.2-.181-1.38-.721-.18-.601.18-1.2.72-1.381 4.26-1.26 11.28-1.02 15.721 1.621.539.3.719 1.02.419 1.56-.299.421-1.02.599-1.559.3z"/></svg></a>
       </div>
       <div class="d-row">
         <div class="stars" role="group" aria-label="Your rating"></div>
-        <div class="d-side">
-          <button type="button" class="heart" data-act="fav" aria-pressed="false" aria-label="Favourite" title="Favourite"><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5s-7.5-4.6-9.3-9.2C1.4 7.9 3.6 4.5 7 4.5c2 0 3.5 1.1 5 3 1.5-1.9 3-3 5-3 3.4 0 5.6 3.4 4.3 6.8-1.8 4.6-9.3 9.2-9.3 9.2z" fill="currentColor"/></svg></button>
-          <a class="spotify" href="#" target="_blank" rel="noopener" aria-label="Open on Spotify" title="Open on Spotify"><svg width="28" height="28" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 0C5.4 0 0 5.4 0 12s5.4 12 12 12 12-5.4 12-12S18.66 0 12 0zm5.521 17.34c-.24.359-.66.48-1.021.24-2.82-1.74-6.36-2.101-10.561-1.141-.418.122-.779-.179-.899-.539-.12-.421.18-.78.54-.9 4.56-1.021 8.52-.6 11.64 1.32.42.18.479.659.301 1.02zm1.44-3.3c-.301.42-.841.6-1.262.3-3.239-1.98-8.159-2.58-11.939-1.38-.479.12-1.02-.12-1.14-.6-.12-.48.12-1.021.6-1.141C9.6 9.9 15 10.561 18.72 12.84c.361.181.54.78.241 1.2zm.12-3.36C15.24 8.4 8.82 8.16 5.16 9.301c-.6.179-1.2-.181-1.38-.721-.18-.601.18-1.2.72-1.381 4.26-1.26 11.28-1.02 15.721 1.621.539.3.719 1.02.419 1.56-.299.421-1.02.599-1.559.3z"/></svg></a>
-        </div>
+        <button type="button" class="heart" data-act="fav" aria-pressed="false" aria-label="Favourite" title="Favourite"><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5s-7.5-4.6-9.3-9.2C1.4 7.9 3.6 4.5 7 4.5c2 0 3.5 1.1 5 3 1.5-1.9 3-3 5-3 3.4 0 5.6 3.4 4.3 6.8-1.8 4.6-9.3 9.2-9.3 9.2z" fill="currentColor"/></svg></button>
       </div>
       <p class="d-note" aria-live="polite"></p>
       <div class="d-actions">
