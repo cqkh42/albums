@@ -39,7 +39,7 @@ Set `ACCESS_TEAM_DOMAIN` (e.g. `https://<team>.cloudflareaccess.com`) and `ACCES
 
 ## Sync from 1001
 
-The workflow runs every Monday and can be run by hand from the Actions tab. It applies pending migrations, upserts albums and stats, takes albums that left the pool off the list (keeping them and any rating), adds 1001 ratings only for albums not yet rated here, and commits refreshed snapshots so the grid redeploys. It needs the repository secrets `CLOUDFLARE_API_TOKEN` (Account > D1 > Edit) and `CLOUDFLARE_ACCOUNT_ID`.
+The workflow runs every Monday and can be run by hand from the Actions tab. It applies pending migrations, upserts albums and stats, takes albums that left the pool off the list (keeping them and any rating), adds 1001 ratings only for albums not yet rated here, and commits refreshed snapshots so the grid redeploys. It needs the repository secret `CLOUDFLARE_API_TOKEN` (Account > D1 > Edit) and the repository variable `CLOUDFLARE_ACCOUNT_ID`.
 
 ## Local development
 
