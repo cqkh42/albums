@@ -166,11 +166,8 @@
       color: rgba(255, 255, 255, .22); background: transparent; cursor: pointer;
       transition: color .12s, background .12s, transform .12s var(--ease);
     }
-    .stars button:hover, .heart:hover { background: var(--control); }
     .stars button:active, .heart:active { transform: scale(.9); }
     .stars button.on { color: #ffd23f; }
-    .stars:hover button { color: rgba(255, 255, 255, .22); }
-    .stars:hover button.hover { color: #ffe27a; }
     .heart[aria-pressed="true"] { color: #ff5c7a; }
     .stars button:disabled, .heart:disabled { cursor: default; }
     .stars button:disabled:hover, .heart:disabled:hover { background: transparent; }
@@ -183,12 +180,18 @@
     }
     .account[hidden] { display: none; }
     .account a { display: inline; width: auto; height: auto; color: var(--text); }
-    .account a:hover { text-decoration: underline; }
+    /* Hover styles only where there's a real pointer: a tap on a phone leaves :hover stuck on
+       whatever ends up under the finger, such as the 1001 link after the card opens. */
+    @media (hover: hover) {
+      .stars button:hover, .heart:hover { background: var(--control); }
+      .stars:hover button:not(:disabled) { color: rgba(255, 255, 255, .22); }
+      .stars:hover button.hover:not(:disabled) { color: #ffe27a; }
+      .d-actions a:hover, .linkish:hover { color: var(--text); }
+      .account a:hover { text-decoration: underline; }
+    }
     .d-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; }
     .d-actions a { display: inline; width: auto; height: auto; margin-left: auto; color: var(--muted); white-space: nowrap; }
-    .d-actions a:hover { color: var(--text); }
     .linkish { white-space: nowrap; padding: 0; border: 0; font: inherit; color: var(--muted); background: none; cursor: pointer; text-decoration: underline; }
-    .linkish:hover { color: var(--text); }
     .linkish[hidden] { display: none; }
     .d-note { margin: 0; font-size: 12.5px; color: var(--muted); }
     .d-note:empty { display: none; }
