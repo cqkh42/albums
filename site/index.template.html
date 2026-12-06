@@ -136,6 +136,11 @@
     .badge .fav { color: #ff5c7a; }
     .badge .star { color: #ffd23f; }
     li[hidden] { display: none; }
+    /* Sorting by rating: a full-width row between rated and unrated albums */
+    li.divider {
+      grid-column: 1 / -1; aspect-ratio: auto; background: none;
+      padding: 28px 12px 12px; font-size: 13px; font-weight: 600; color: var(--muted);
+    }
     .filter { flex: 1 1 160px; }
     .filter[hidden] { display: none; }
 
@@ -348,9 +353,23 @@
         `<button type="button" data-act="desc" aria-pressed="${!ascending}" title="${d}">${icon.down}<span>${d}</span></button>`;
     }
 
+    // When sorted by rating, a labelled row marks where the unrated albums start.
+    const divider = document.createElement('li');
+    divider.className = 'divider';
+    function placeDivider() {
+      divider.remove();
+      if (sort.value !== 'rating') return;
+      const shown = [...grid.children].filter(li => !li.hidden);
+      const unrated = shown.filter(li => !li.dataset.rating);
+      if (!unrated.length || unrated.length === shown.length) return;
+      divider.textContent = `Not rated yet · ${unrated.length}`;
+      grid.insertBefore(divider, unrated[0]);
+    }
+
     function render() {
       const k = sort.value;
       grid.append(...(k === 'random' ? shuffle(tiles.slice()) : tiles.slice().sort(compare(k))));
+      placeDivider();
       drawOrder();
       window.scrollTo(0, 0);
     }
@@ -371,10 +390,24 @@
       document.documentElement.style.setProperty('--tile', v + 'px');
       zoom.style.setProperty('--fill', ((v - zoom.min) / (zoom.max - zoom.min)) * 100 + '%');
     }
-    const saved = localStorage.getItem('albums.zoom');
-    if (saved) zoom.value = saved;
-    setZoom(zoom.value);
-    zoom.addEventListener('input', () => { setZoom(zoom.value); localStorage.setItem('albums.zoom', zoom.value); });
+    // The largest useful size is about two covers across, so a phone's slider
+    // isn't mostly spent on sizes where one cover already fills the screen.
+    // The chosen size is kept, and comes back if the window grows again.
+    let wanted = +(localStorage.getItem('albums.zoom') || zoom.value);
+    function fitZoom() {
+      const step = +zoom.step, min = +zoom.min;
+      const width = document.documentElement.clientWidth;
+      zoom.max = Math.max(min + step * 4, Math.min(400, Math.floor(width / 2 / step) * step));
+      zoom.value = Math.min(wanted, +zoom.max);
+      setZoom(zoom.value);
+    }
+    fitZoom();
+    addEventListener('resize', fitZoom);
+    zoom.addEventListener('input', () => {
+      wanted = +zoom.value;
+      setZoom(zoom.value);
+      localStorage.setItem('albums.zoom', zoom.value);
+    });
 
     const onScroll = () => header.classList.toggle('scrolled', window.scrollY > 4);
     addEventListener('scroll', onScroll, { passive: true });
@@ -411,6 +444,7 @@
       for (const li of tiles) {
         li.hidden = f === 'rated' ? !li.dataset.rating : f === 'unrated' ? !!li.dataset.rating : f === 'favourite' ? !li.dataset.fav : false;
       }
+      placeDivider();
     }
 
     function setLocal(li, r) {
@@ -477,7 +511,7 @@
           : `Couldn't save: ${err.message}`;
       }
       if (current === li) drawDialog();
-      if (filter.value !== 'all') applyFilter();
+      if (filter.value !== 'all') applyFilter(); else placeDivider();
     }
 
     starBox.addEventListener('click', e => {
