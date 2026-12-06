@@ -200,6 +200,19 @@
       font-size: 13px; font-weight: 500; color: var(--muted); white-space: nowrap;
     }
     .account[hidden] { display: none; }
+    /* Fold the controls away: the bar shrinks to a slim strip with the account link and the chevron. */
+    .fold {
+      flex: 0 0 auto; align-self: flex-end; display: grid; place-items: center;
+      width: 36px; height: 36px; margin-right: -8px; border: 0; border-radius: 50%; padding: 0;
+      background: none; color: var(--muted); cursor: pointer; transition: color .15s, background .15s;
+    }
+    .fold svg { transition: transform .25s var(--ease); }
+    .account:not([hidden]) + .fold { margin-left: -8px; }
+    .account[hidden] + .fold { margin-left: auto; }
+    header.folded { padding-top: 4px; padding-bottom: 4px; }
+    header.folded > .field { display: none; }
+    header.folded .fold svg { transform: rotate(180deg); }
+    header.folded .fold, header.folded .account { height: 32px; }
     .account a { display: inline; width: auto; height: auto; color: var(--text); }
     /* Hover styles only where there's a real pointer: a tap on a phone leaves :hover stuck on
        whatever ends up under the finger, such as the 1001 link after the card opens. */
@@ -210,6 +223,7 @@
       .d-actions a:hover, .linkish:hover { color: var(--text); }
       .d-close:hover { background: rgba(14, 14, 15, .85); }
       .account a:hover { text-decoration: underline; }
+      .fold:hover { color: var(--text); background: var(--control); }
     }
     .d-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; }
     .d-actions a { display: inline; width: auto; height: auto; margin-left: auto; color: var(--muted); white-space: nowrap; }
@@ -278,6 +292,9 @@
       </div>
     </div>
     <div class="account" id="account" hidden></div>
+    <button type="button" class="fold" id="fold" aria-expanded="true" title="Hide controls" aria-label="Hide controls">
+      <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </button>
   </header>
   <main>
     <ul id="grid">
@@ -451,6 +468,20 @@
       wanted = Math.round(width() / n);
       setCols(n);
       localStorage.setItem('albums.zoom', wanted);
+    });
+
+    // The chevron folds the controls away (remembered between visits).
+    const fold = document.getElementById('fold');
+    function setFolded(on) {
+      header.classList.toggle('folded', on);
+      fold.setAttribute('aria-expanded', String(!on));
+      fold.title = fold.ariaLabel = on ? 'Show controls' : 'Hide controls';
+    }
+    setFolded(localStorage.getItem('albums.folded') === '1');
+    fold.addEventListener('click', () => {
+      const on = !header.classList.contains('folded');
+      setFolded(on);
+      localStorage.setItem('albums.folded', on ? '1' : '0');
     });
 
     const onScroll = () => header.classList.toggle('scrolled', window.scrollY > 4);
