@@ -57,6 +57,7 @@ jobs:
       - name: Look up album links
         if: github.event_name != 'push'
         timeout-minutes: 30
+        continue-on-error: true # missing links are retried next run; never block the sync
         run: python3 scripts/fetch_links.py
 
       - name: Write sync SQL

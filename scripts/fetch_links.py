@@ -49,14 +49,15 @@ def fetch(url):
             if e.code == 404:
                 return None
             if e.code == 429 or e.code >= 500:
-                wait = int(e.headers.get("Retry-After") or 0) or 30 * (attempt + 1)
+                wait = int(e.headers.get("Retry-After") or 0) if (e.headers.get("Retry-After") or "").isdigit() else 0
+                wait = wait or 10 * (attempt + 1)
                 print(f"  {e.code} on {url}; waiting {wait}s", flush=True)
-                time.sleep(min(wait, 300))
+                time.sleep(min(wait, 60))
                 continue
             return None
-        except (urllib.error.URLError, TimeoutError, OSError) as e:
-            print(f"  {e} on {url}", flush=True)
-            time.sleep(10)
+        except Exception as e:  # network trouble, a truncated response, anything: skip it
+            print(f"  {type(e).__name__}: {e} on {url}", flush=True)
+            time.sleep(5)
     return None
 
 
@@ -86,24 +87,31 @@ def main():
             and PAGE.match(a.get("globalReviewsUrl") or "")]
     print(f"{len(albums)} albums; {len(todo)} without a Wikipedia link to look up", flush=True)
 
-    found = 0
+    found = failed = 0
     with ThreadPoolExecutor(WORKERS) as pool:
         jobs = {pool.submit(fetch, a["globalReviewsUrl"]): a for a in todo}
         for i, job in enumerate(as_completed(jobs), 1):
-            found += record(links, jobs[job], job.result())
+            try:
+                page = job.result()
+                if page is None:
+                    failed += 1
+                else:
+                    found += record(links, jobs[job], page)
+            except Exception as e:
+                failed += 1
+                print(f"  skipped {jobs[job]['globalReviewsUrl']}: {e}", flush=True)
             if i % 100 == 0:
                 save(links)
                 print(f"  {i}/{len(todo)} pages, {found} Wikipedia links found", flush=True)
 
     save(links)
     have = sum(1 for a in albums if (links.get(a.get("spotifyId")) or {}).get("wikipedia"))
-    print(f"Found {found} new Wikipedia links; {have}/{len(albums)} albums now have one", flush=True)
+    print(f"{len(todo) - failed} pages read, {failed} failed (tried again next run); "
+          f"{found} new Wikipedia links, {have}/{len(albums)} albums now have one", flush=True)
 
 
 def record(links, a, page):
     """Store the links found on an album's page; 1 if it had a Wikipedia link."""
-    if page is None:
-        return 0
     entry = links.setdefault(a["spotifyId"], {})
     wiki, apple = find(WIKI, page), find(APPLE, page)
     if apple and not entry.get("appleMusic"):
