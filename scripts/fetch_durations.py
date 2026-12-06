@@ -110,7 +110,8 @@ def save(durations):
 def main():
     cid, secret = os.environ.get("SPOTIFY_CLIENT_ID"), os.environ.get("SPOTIFY_CLIENT_SECRET")
     if not (cid and secret):
-        print("SPOTIFY_CLIENT_ID / SPOTIFY_CLIENT_SECRET not set; skipping album durations")
+        unset = [n for n, v in (("SPOTIFY_CLIENT_ID", cid), ("SPOTIFY_CLIENT_SECRET", secret)) if not v]
+        print(f"{' and '.join(unset)} not set as a repository secret; skipping album durations")
         return
     albums = json.loads(STATS.read_text())["albums"]
     durations = json.loads(DURATIONS.read_text()) if DURATIONS.exists() else {}

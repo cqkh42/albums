@@ -54,7 +54,7 @@ jobs:
           curl -fsS --retry 3 https://1001albumsgenerator.com/api/v1/projects/cqkh42 -o data/project-cqkh42.json
 
       # Reads each album's Wikipedia and Apple Music links off its 1001 page, for every album
-      # still without a Wikipedia link (~800 on the first run, a few minutes; few after that).
+      # still without a Wikipedia link (Wikidata in bulk first, then up to 20 min of slow page reads).
       - name: Look up album links
         if: github.event_name != 'push'
         timeout-minutes: 30
@@ -62,13 +62,14 @@ jobs:
         run: python3 scripts/fetch_links.py
 
       # Sums each album's track lengths from the Spotify Web API, for albums without a duration.
-      # Needs the repository secrets SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET; skipped without them.
+      # Needs the repository secret SPOTIFY_CLIENT_SECRET and SPOTIFY_CLIENT_ID (a secret or a variable);
+      # skipped without them.
       - name: Look up album durations
         if: github.event_name != 'push'
         timeout-minutes: 30
         continue-on-error: true
         env:
-          SPOTIFY_CLIENT_ID: ${{ secrets.SPOTIFY_CLIENT_ID }}
+          SPOTIFY_CLIENT_ID: ${{ secrets.SPOTIFY_CLIENT_ID || vars.SPOTIFY_CLIENT_ID }}
           SPOTIFY_CLIENT_SECRET: ${{ secrets.SPOTIFY_CLIENT_SECRET }}
         run: python3 scripts/fetch_durations.py
 
