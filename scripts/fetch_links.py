@@ -191,5 +191,6 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except Exception as e:  # never block the rest of the sync
-        print(f"Link lookup stopped early: {e}", file=sys.stderr)
+    except Exception as e:  # the workflow step is continue-on-error, so failing here flags it without blocking the sync
+        print(f"::warning::Link lookup stopped early: {type(e).__name__}: {e}", file=sys.stderr)
+        sys.exit(1)

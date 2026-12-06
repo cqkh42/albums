@@ -53,6 +53,10 @@ class Client:
                 body = json.load(r)
         except urllib.error.HTTPError as e:
             raise Stop(f"couldn't get a Spotify token ({e.code}); check SPOTIFY_CLIENT_ID/SECRET")
+        except (OSError, ValueError) as e:  # network trouble or a bad response: stop, keeping what we have
+            raise Stop(f"couldn't get a Spotify token ({type(e).__name__}: {e})")
+        if "access_token" not in body:
+            raise Stop("Spotify's token response had no access_token")
         self.token, self.expires = body["access_token"], time.time() + body.get("expires_in", 3600)
         return self.token
 
@@ -132,7 +136,8 @@ def main():
                 print(f"  {i}/{len(todo)} albums, {found} durations found", flush=True)
     except Stop as e:
         print(f"Stopped early: {e}", flush=True)
-    save(durations)
+    finally:  # keep every duration found so far, whatever stopped the run
+        save(durations)
     print(f"{found} durations found, {failed} failed (tried again next run); "
           f"{len(durations)}/{len(albums)} albums now have one", flush=True)
     print("Responses: " + ", ".join(f"{k}: {v}" for k, v in STATUS.most_common()), flush=True)
@@ -141,5 +146,6 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except Exception as e:  # never block the rest of the sync
-        print(f"Duration lookup stopped early: {e}", file=sys.stderr)
+    except Exception as e:  # the workflow step is continue-on-error, so failing here flags it without blocking the sync
+        print(f"::warning::Duration lookup stopped early: {type(e).__name__}: {e}", file=sys.stderr)
+        sys.exit(1)
