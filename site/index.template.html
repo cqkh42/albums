@@ -131,7 +131,11 @@
       font-size: 12px; font-weight: 600; line-height: 18px; color: #fff;
       background: rgba(14, 14, 15, .72); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
       pointer-events: none;
+      opacity: 0; transition: opacity .4s var(--ease);
     }
+    /* Show the badge with its cover: once the image has faded in, or straight
+       away on a tile whose cover is missing or failed to load. */
+    li:has(img.in) .badge, li:has(img.failed) .badge, li:not(:has(img)) .badge { opacity: 1; }
     .badge svg { display: block; }
     .badge .fav { color: #ff5c7a; }
     .badge .star { color: #ffd23f; }
@@ -323,6 +327,7 @@
 
     // Fade covers in as they arrive. "load" doesn't bubble, so listen in the capture phase.
     grid.addEventListener('load', e => e.target.tagName === 'IMG' && e.target.classList.add('in'), true);
+    grid.addEventListener('error', e => e.target.tagName === 'IMG' && e.target.classList.add('failed'), true);
     grid.querySelectorAll('img').forEach(img => img.complete && img.naturalWidth && img.classList.add('in'));
 
     const icon = {
@@ -589,6 +594,7 @@
           const li = bySpotify.get(a.spotifyId);
           if (!li) continue;
           li.dataset.id = a.id;
+          if (a.wikipediaUrl) li.dataset.wiki = a.wikipediaUrl; // the card's Wikipedia button uses it
           setLocal(li, a);
         }
       } catch {

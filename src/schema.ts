@@ -16,6 +16,9 @@ export const albums = sqliteTable(
     genres: text('genres', { mode: 'json' }).$type<string[]>().notNull().default(sql`'[]'`),
     styles: text('styles', { mode: 'json' }).$type<string[]>().notNull().default(sql`'[]'`),
     covers: text('covers', { mode: 'json' }).$type<Cover[]>().notNull().default(sql`'[]'`),
+    // Scraped from the album's 1001 page by the weekly sync; NULL until found.
+    wikipediaUrl: text('wikipedia_url'),
+    appleMusicUrl: text('apple_music_url'),
   },
   (t) => [
     // SQLite treats NULLs as distinct, so many albums can lack a Spotify id.
@@ -26,6 +29,8 @@ export const albums = sqliteTable(
     check('albums_genres_json', sql`json_valid(${t.genres}) AND json_type(${t.genres}) = 'array'`),
     check('albums_styles_json', sql`json_valid(${t.styles}) AND json_type(${t.styles}) = 'array'`),
     check('albums_covers_json', sql`json_valid(${t.covers}) AND json_type(${t.covers}) = 'array'`),
+    check('albums_wikipedia_url', sql`${t.wikipediaUrl} IS NULL OR ${t.wikipediaUrl} LIKE 'https://%.wikipedia.org/wiki/%'`),
+    check('albums_apple_music_url', sql`${t.appleMusicUrl} IS NULL OR ${t.appleMusicUrl} LIKE 'https://music.apple.com/%'`),
   ],
 );
 

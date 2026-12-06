@@ -4,6 +4,7 @@ name: Sync 1001 Albums into D1
 #   - apply any pending D1 migrations,
 #   - upsert albums and their 1001 stats (new albums, changed details, albums leaving the pool),
 #   - add 1001 ratings for albums not yet rated on the site (a rating made on the site always wins),
+#   - store Wikipedia and Apple Music links read off the album pages, for albums still missing one,
 #   - commit the refreshed snapshots to main, so Workers Builds redeploys the grid with any new albums.
 # A push to main that adds a migration only applies migrations.
 #
@@ -51,6 +52,14 @@ jobs:
           curl -fsS --retry 3 https://1001albumsgenerator.com/api/v1/albums/stats -o data/albums-stats.json
           curl -fsS --retry 3 https://1001albumsgenerator.com/api/v1/projects/cqkh42 -o data/project-cqkh42.json
 
+      # Reads each album's Wikipedia and Apple Music links off its 1001 page, for every album
+      # still without a Wikipedia link (~800 on the first run, a few minutes; few after that).
+      - name: Look up album links
+        if: github.event_name != 'push'
+        timeout-minutes: 30
+        continue-on-error: true # missing links are retried next run; never block the sync
+        run: python3 scripts/fetch_links.py
+
       - name: Write sync SQL
         if: github.event_name != 'push'
         run: python3 scripts/sync_sql.py
@@ -61,7 +70,7 @@ jobs:
           npx wrangler d1 execute albums --remote --yes --file seed/albums.sql
           npx wrangler d1 execute albums --remote --yes --file seed/ratings.sql
           npx wrangler d1 execute albums --remote --yes --command \
-            "SELECT (SELECT count(*) FROM albums) AS albums, (SELECT count(*) FROM album_lists) AS on_lists, (SELECT count(*) FROM ratings) AS ratings"
+            "SELECT (SELECT count(*) FROM albums) AS albums, (SELECT count(*) FROM album_lists) AS on_lists, (SELECT count(*) FROM ratings) AS ratings, (SELECT count(wikipedia_url) FROM albums) AS wikipedia"
 
       - name: Commit refreshed snapshots
         if: github.event_name != 'push' && github.ref == 'refs/heads/main'

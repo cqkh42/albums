@@ -38,6 +38,8 @@ const api = new Hono<AppEnv>()
         title: albums.title,
         artist: albums.artist,
         year: albums.year,
+        wikipediaUrl: albums.wikipediaUrl,
+        appleMusicUrl: albums.appleMusicUrl,
         rating: ratings.rating,
         favourite: ratings.favourite,
         ratedAt: ratings.ratedAt,
