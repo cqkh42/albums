@@ -204,6 +204,7 @@
       .stars:hover button:not(:disabled) { color: rgba(255, 255, 255, .22); }
       .stars:hover button.hover:not(:disabled) { color: #ffe27a; }
       .d-actions a:hover, .linkish:hover { color: var(--text); }
+      .d-close:hover { background: rgba(14, 14, 15, .85); }
       .account a:hover { text-decoration: underline; }
     }
     .d-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; }
@@ -216,7 +217,9 @@
       position: absolute; top: 10px; right: 10px; width: 32px; height: 32px; border-radius: 50%;
       color: #fff; background: rgba(14, 14, 15, .6); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
     }
-    .d-close:hover { background: rgba(14, 14, 15, .85); }
+    /* showModal() focuses the first control, and Safari and Chrome draw a focus ring round the
+       close button on open. Focus the dialog itself instead, with no ring; Tab still reaches ×. */
+    dialog:focus-visible { outline: none; }
 
     /* Phones in landscape: cover beside the details. */
     @media (orientation: landscape) and (max-height: 520px) {
@@ -277,7 +280,7 @@
 {{TILES}}
     </ul>
   </main>
-  <dialog id="rate" aria-labelledby="d-title">
+  <dialog id="rate" aria-labelledby="d-title" tabindex="-1">
     <img class="d-cover" alt="">
     <button type="button" class="d-close" data-act="close" aria-label="Close"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
     <div class="d-body">
@@ -523,6 +526,7 @@
       note.textContent = !canWrite && !li.dataset.rating ? 'Not rated yet.' : '';
       drawDialog();
       dialog.showModal();
+      dialog.focus();
     }
 
     async function save(li, body) {
