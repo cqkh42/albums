@@ -387,7 +387,7 @@
     });
 
     // The slider moves in whole columns: each notch is one column fewer, so every
-    // part of it changes the grid. It runs from covers ~50px wide down to two
+    // part of it changes the grid. It runs from covers ~50px wide down to one
     // across on a phone (three or more on a wide screen, where covers top out
     // near 400px). The chosen size is remembered as a cover width, so it carries
     // over sensibly when the window is rotated or resized.
@@ -401,7 +401,7 @@
     }
     function fitZoom() {
       const w = width();
-      fewest = Math.max(2, Math.floor(w / 400));
+      fewest = Math.max(1, Math.floor(w / 400));
       most = Math.max(fewest + 1, Math.floor(w / 50));
       zoom.min = 0; zoom.max = most - fewest; zoom.step = 1;
       const n = Math.min(most, Math.max(fewest, Math.round(w / wanted)));
