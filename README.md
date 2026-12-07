@@ -4,7 +4,7 @@ A grid of every album cover in the [1001 Albums Generator](https://1001albumsgen
 
 ## Layout
 
-- `site/`: the page. `scripts/build.py` renders `index.template.html` into `_site/index.html` with a tile per album from `data/`, copies `app.css`, `app.js` and the favicon into `_site/assets/` under content-hashed names, and writes `_site/_headers` (the CSP, `nosniff`, and caching).
+- `site/`: the page. `scripts/build.py` renders `index.template.html` into `_site/index.html` with a tile per album from `data/`, copies `app.css`, `app.js` and the icons (`favicon.png`, `apple-touch-icon.png`) into `_site/assets/` under content-hashed names, and writes `_site/_headers` (the CSP, `nosniff`, and caching).
 - `src/`: the Worker. [Hono](https://hono.dev) serves `/api/*` and `/login`; everything else is the static grid.
   - `schema.ts`: the D1 tables, defined with [Drizzle](https://orm.drizzle.team). The single source of truth for the database.
   - `validation.ts`: request validation with Zod.
