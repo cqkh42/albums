@@ -3,9 +3,11 @@ name: Sync 1001 Albums into D1
 # Weekly: pull the 1001 album pool and Jack's 1001 project, then
 #   - apply any pending D1 migrations,
 #   - upsert albums and their 1001 stats (new albums, changed details, albums leaving the pool),
-#   - add 1001 ratings for albums not yet rated on the site (a rating made on the site always wins),
-#   - store Wikipedia and Apple Music links read off the album pages, for albums still missing one,
+#   - copy in each 1001 rating once, for albums not rated on the site (a site rating always wins, and a
+#     rating cleared on the site stays cleared),
+#   - store Wikipedia links, for albums still missing one,
 #   - store album running times from Spotify, for albums still missing one,
+#   - do the same for albums-preview, the database pull request previews use,
 #   - commit the refreshed snapshots to main, so Workers Builds redeploys the grid with any new albums.
 # A push to main that adds a migration only applies migrations.
 #
@@ -35,9 +37,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm
@@ -49,7 +51,9 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID || secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: npx wrangler d1 migrations apply albums --remote
+        run: |
+          npx wrangler d1 migrations apply albums --remote
+          npx wrangler d1 migrations apply PREVIEW_DB --remote --config wrangler.preview-migrations.jsonc
 
       - name: Download from the 1001 API
         if: github.event_name != 'push'
@@ -57,7 +61,7 @@ jobs:
           curl -fsS --retry 3 https://1001albumsgenerator.com/api/v1/albums/stats -o data/albums-stats.json
           curl -fsS --retry 3 https://1001albumsgenerator.com/api/v1/projects/cqkh42 -o data/project-cqkh42.json
 
-      # Reads each album's Wikipedia and Apple Music links off its 1001 page, for every album
+      # Finds each album's Wikipedia link (Wikidata, then its 1001 page), for every album
       # still without a Wikipedia link (Wikidata in bulk first, then up to 20 min of slow page reads).
       - name: Look up album links
         if: github.event_name != 'push'
@@ -91,6 +95,17 @@ jobs:
           npx wrangler d1 execute albums --remote --yes --file seed/ratings.sql
           npx wrangler d1 execute albums --remote --yes --command \
             "SELECT (SELECT count(*) FROM albums) AS albums, (SELECT count(*) FROM album_lists) AS on_lists, (SELECT count(*) FROM ratings) AS ratings, (SELECT count(wikipedia_url) FROM albums) AS wikipedia, (SELECT count(duration_ms) FROM albums) AS durations"
+
+      # Previews get the same albums, with the 1001 ratings standing in for the site's.
+      - name: Sync albums and ratings into the preview database
+        if: github.event_name != 'push'
+        continue-on-error: true # previews only; never block the production sync
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID || secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          npx wrangler d1 execute PREVIEW_DB --remote --yes --config wrangler.preview-migrations.jsonc --file seed/albums.sql
+          npx wrangler d1 execute PREVIEW_DB --remote --yes --config wrangler.preview-migrations.jsonc --file seed/ratings.sql
 
       - name: Commit refreshed snapshots
         if: github.event_name != 'push'
