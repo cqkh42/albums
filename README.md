@@ -4,11 +4,12 @@ A grid of every album cover in the [1001 Albums Generator](https://1001albumsgen
 
 ## Layout
 
-- `site/index.template.html` + `scripts/build.py`: render the static grid into `_site/index.html` from `data/albums-stats.json`.
-- `src/`: the Worker. [Hono](https://hono.dev) serves `/api/*`; everything else is the static grid.
+- `site/`: the page. `scripts/build.py` renders `index.template.html` into `_site/index.html` with a tile per album from `data/`, copies `app.css`, `app.js` and the favicon into `_site/assets/` under content-hashed names, and writes `_site/_headers` (the CSP, `nosniff`, and caching).
+- `src/`: the Worker. [Hono](https://hono.dev) serves `/api/*` and `/login`; everything else is the static grid.
   - `schema.ts`: the D1 tables, defined with [Drizzle](https://orm.drizzle.team). The single source of truth for the database.
-  - `validation.ts`: request validation with Zod, generated from the schema by `drizzle-zod`.
-  - `auth.ts`: the Cloudflare Access JWT check.
+  - `validation.ts`: request validation with Zod.
+  - `auth.ts`: the Cloudflare Access JWT check and the `ALLOWED_EMAILS` allowlist.
+  - `backup.ts`: the daily ratings backup to R2.
 - `migrations/`: SQL migrations generated from `schema.ts` by drizzle-kit.
 - `test/`: Worker tests (Vitest in the Workers runtime, on a local D1 with the migrations applied).
 - `data/`: snapshots of the 1001 API plus the looked-up links and durations, refreshed and committed by the weekly sync.
@@ -27,7 +28,9 @@ A grid of every album cover in the [1001 Albums Generator](https://1001albumsgen
 - `albums`: our own integer id; `spotify_id` is optional and unique. Title, artist, year, genres, styles, and `covers` (image URLs on Spotify's CDN for now).
 - `lists`: curated lists. Only `1001albums` for now.
 - `album_lists`: which albums are on which list, with that list's data (the 1001 id, page URL, votes, average rating, controversy).
-- `ratings`: at most one per album. Whole stars 1–5, a `favourite` flag, and `rated_at`.
+- `ratings`: at most one per album. Whole stars 1–5, a `favourite` flag, and `rated_at`. An album with a rating can't be deleted (`ON DELETE RESTRICT`).
+- `rating_imports`: albums whose 1001 rating the sync has already copied in (see below).
+- `albums.apple_music_url` is retired and always empty; dropping the column would mean rebuilding `albums`.
 
 CHECK constraints and foreign keys in D1 back up the API validation.
 
@@ -37,18 +40,28 @@ Reads are public; writes live under `/api/admin`, which Cloudflare Access protec
 
 | Method | Path | |
 | --- | --- | --- |
-| GET | `/api/albums?list=1001albums` | Albums on a list, with rating and favourite |
-| GET | `/api/ratings` | All ratings |
-| GET | `/api/ratings/:albumId` | One rating (404 if unrated) |
-| GET | `/api/me` | Who is signed in, whether they can rate, and the sign-in/out links |
-| PUT | `/api/admin/ratings/:albumId` | `{"rating": 1-5, "favourite"?: bool}`; `favourite` is kept if left out, and `rated_at` moves only when the stars change |
+| GET | `/api/albums?list=1001albums` | Albums on a list, with rating, favourite and `ratedAt` (404 for an unknown list). The edge keeps it for 60 s; a write clears it. |
+| GET | `/api/me` | Who is signed in, whether they can rate, and the sign-in link |
+| PUT | `/api/admin/ratings/:albumId` | `{"rating"?: 1-5, "favourite"?: bool}`, at least one. `favourite` is kept if left out; `favourite` alone needs an existing rating; `rated_at` moves only when the stars change |
 | DELETE | `/api/admin/ratings/:albumId` | Remove a rating |
 
 ### Access
 
 The site and its ratings are public; only signed-in users can rate. One Access application (self-hosted) on `albums.jack.cooper-mcewan.com` covers two paths, `/login` and `/api/admin/*`, with an Allow policy for my email. Leave its *Cookie Path Attribute* off, so the sign-in cookie is sent across the whole site and the page can tell I'm signed in.
 
-`/login` just redirects home once Access has signed you in. The Worker verifies the Access JWT itself (header on protected paths, `CF_Authorization` cookie elsewhere) against `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` in `wrangler.jsonc`. Until both are set, nobody can rate.
+`/login` just redirects home once Access has signed you in. The Worker verifies the Access JWT itself (RS256, header on protected paths, `CF_Authorization` cookie elsewhere) against `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` in `wrangler.jsonc`, then checks the token's email against the `ALLOWED_EMAILS` secret, so a loose Access policy can't open writes. Set it once, and again whenever the list changes:
+
+```sh
+npx wrangler secret put ALLOWED_EMAILS   # comma-separated emails
+```
+
+Until the Access vars and `ALLOWED_EMAILS` are all set, nobody can rate. Every write is logged with the signed-in email.
+
+### Previews and backups
+
+Pull request previews (Workers Builds) bind `DB` to their own database, `albums-preview`, and have the Access vars blanked, so they can't read or write production. The weekly sync applies migrations to it through `wrangler.preview-migrations.jsonc` and loads the same albums, with the 1001 ratings standing in for the site's.
+
+A cron trigger copies every rating to the R2 bucket `albums-backups` daily, as `ratings/YYYY-MM-DD.json` (with each album's Spotify id, title and artist). D1 Time Travel also keeps point-in-time history (30 days on the Workers paid plan, 7 on free) (`npx wrangler d1 time-travel restore albums --timestamp=...`).
 
 ## Sync from 1001
 
@@ -78,6 +91,7 @@ npx wrangler d1 execute albums --local --file seed/ratings.sql
 python3 scripts/build.py && npm run dev
 npm test           # Worker tests
 npm run typecheck
+npm run lint       # Biome, for src/, test/ and site/app.js
 pip install ruff==0.16.9 pytest==9.1.1
 pytest && ruff check && ruff format --check   # sync script tests and lint
 ```
