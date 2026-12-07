@@ -11,6 +11,14 @@
   <script src="{{JS}}" defer></script>
 </head>
 <body>
+  <a class="skip" href="#grid">Skip to albums</a>
+  <svg class="sprite" aria-hidden="true">
+    <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 2.8l2.8 5.8 6.3.9-4.6 4.4 1.1 6.3L12 17.2l-5.6 3 1.1-6.3-4.6-4.4 6.3-.9z" fill="currentColor"/></symbol>
+    <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20.5s-7.5-4.6-9.3-9.2C1.4 7.9 3.6 4.5 7 4.5c2 0 3.5 1.1 5 3 1.5-1.9 3-3 5-3 3.4 0 5.6 3.4 4.3 6.8-1.8 4.6-9.3 9.2-9.3 9.2z" fill="currentColor"/></symbol>
+    <symbol id="i-up" viewBox="0 0 16 16"><path d="M8 13V3M4 7l4-4 4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-down" viewBox="0 0 16 16"><path d="M8 3v10M4 9l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-shuffle" viewBox="0 0 16 16"><path d="M2 4.5h2.5c3.5 0 3.5 7 7 7H14M2 11.5h2.5c1.4 0 2.2-1.1 2.8-2.4M8.7 6.9c.6-1.3 1.4-2.4 2.8-2.4H14M12 2.5l2 2-2 2M12 9.5l2 2-2 2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  </svg>
   <header>
     <label class="field sort"><span class="label">Sort by</span>
       <span class="select">
@@ -37,6 +45,12 @@
         <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
       </span>
     </label>
+    <label class="field search"><span class="label">Search</span>
+      <span class="search-box">
+        <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10.5 10.5L14 14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+        <input id="q" class="surface" type="search" placeholder="Album or artist" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" aria-keyshortcuts="/">
+      </span>
+    </label>
     <div class="field zoom"><span class="label">Size</span>
       <div class="slider surface">
         <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="9" cy="10" r="1.8"/><path d="M3 18l5.5-5.5 4 4 3-3L21 19"/></svg>
@@ -50,11 +64,12 @@
     </button>
   </header>
   <main>
-    <ul id="grid">
+    <ul id="grid" aria-label="Albums">
 {{TILES}}
     </ul>
+    <p class="empty" id="empty" hidden>No matches</p>
   </main>
-  <dialog id="rate" aria-labelledby="d-title" tabindex="-1">
+  <dialog id="card" aria-labelledby="d-title" tabindex="-1">
     <img class="d-cover" alt="">
     <button type="button" class="d-close" data-act="close" aria-label="Close"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
     <div class="d-body">
@@ -68,13 +83,25 @@
           <a class="spotify" href="#" target="_blank" rel="noopener" aria-label="Open on Spotify" title="Open on Spotify"><svg width="28" height="28" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 0C5.4 0 0 5.4 0 12s5.4 12 12 12 12-5.4 12-12S18.66 0 12 0zm5.521 17.34c-.24.359-.66.48-1.021.24-2.82-1.74-6.36-2.101-10.561-1.141-.418.122-.779-.179-.899-.539-.12-.421.18-.78.54-.9 4.56-1.021 8.52-.6 11.64 1.32.42.18.479.659.301 1.02zm1.44-3.3c-.301.42-.841.6-1.262.3-3.239-1.98-8.159-2.58-11.939-1.38-.479.12-1.02-.12-1.14-.6-.12-.48.12-1.021.6-1.141C9.6 9.9 15 10.561 18.72 12.84c.361.181.54.78.241 1.2zm.12-3.36C15.24 8.4 8.82 8.16 5.16 9.301c-.6.179-1.2-.181-1.38-.721-.18-.601.18-1.2.72-1.381 4.26-1.26 11.28-1.02 15.721 1.621.539.3.719 1.02.419 1.56-.299.421-1.02.599-1.559.3z"/></svg></a>
         </div>
       </div>
-      <div class="d-row">
-        <div class="stars" role="group" aria-label="Your rating"></div>
-        <button type="button" class="heart" data-act="fav" aria-pressed="false" aria-label="Favourite" title="Favourite"><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5s-7.5-4.6-9.3-9.2C1.4 7.9 3.6 4.5 7 4.5c2 0 3.5 1.1 5 3 1.5-1.9 3-3 5-3 3.4 0 5.6 3.4 4.3 6.8-1.8 4.6-9.3 9.2-9.3 9.2z" fill="currentColor"/></svg></button>
+      <div class="d-rating">
+        <div class="d-row">
+          <div class="stars stars-edit" role="radiogroup" aria-label="Your rating" hidden></div>
+          <span class="stars stars-view" role="img" hidden></span>
+          <p class="d-unrated" hidden>Not rated yet</p>
+          <button type="button" class="heart" data-act="fav" aria-pressed="false" aria-label="Favourite" title="Favourite" hidden><svg width="24" height="24" aria-hidden="true"><use href="#i-heart"/></svg></button>
+          <span class="heart heart-view" role="img" aria-label="A favourite" title="A favourite" hidden><svg width="24" height="24" aria-hidden="true"><use href="#i-heart"/></svg></span>
+        </div>
+        <p class="d-when" hidden></p>
       </div>
       <p class="d-note" aria-live="polite"></p>
       <div class="d-actions">
-        <button type="button" class="linkish" data-act="clear">Clear rating</button>
+        <div class="d-clear">
+          <button type="button" class="linkish" data-act="clear" hidden>Clear rating</button>
+          <span class="confirm" hidden><span>Clear rating?</span>
+            <button type="button" class="linkish danger" data-act="clear-yes">Yes</button>
+            <button type="button" class="linkish" data-act="clear-no">Cancel</button>
+          </span>
+        </div>
         <a class="d-link" href="#" target="_blank" rel="noopener">Open on 1001 Albums ↗</a>
       </div>
     </div>

@@ -1,9 +1,10 @@
 """Render the album cover grid into _site/ from data/albums-stats.json.
 
-The tiles are pre-rendered HTML (no runtime fetch of the 800 KB data file); site/app.js
-shuffles them on load and handles sorting and zoom. Ratings come from the Worker's /api at
-runtime, matched to tiles by Spotify id. Each tile lazy-loads its cover and lets the browser
-pick a size from srcset.
+The tiles are pre-rendered HTML (no runtime fetch of the 800 KB data file), so the page works,
+and an album's card opens, before the Worker's /api answers. site/app.js shuffles the tiles on
+load and handles sorting, search, zoom and the album card; ratings come from /api at runtime,
+matched to tiles by Spotify id. Each tile lazy-loads its cover and lets the browser pick a size
+from srcset.
 
 The CSS, script and favicon are copied into _site/assets/ with a content hash in their names, so
 they can be cached for a year; _site/_headers sets that, a short cache on the page itself, and a
