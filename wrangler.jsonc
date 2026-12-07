@@ -23,16 +23,21 @@
 			"migrations_dir": "migrations"
 		}
 	],
+	// Daily ratings backups (src/backup.ts), written by the cron trigger below.
+	"r2_buckets": [{ "binding": "BACKUPS", "bucket_name": "albums-backups" }],
+	"triggers": { "crons": ["23 3 * * *"] },
 	"vars": {
 		// Cloudflare Access protects only /login and /api/admin/* (the writes); the site and the
 		// read API stay public. Set the team domain, e.g. "https://<team>.cloudflareaccess.com",
-		// and the Access application's AUD tag. Until both are set, nobody can rate.
+		// and the Access application's AUD tag. Until both are set, nobody can rate. Who may rate is the
+		// ALLOWED_EMAILS secret (comma-separated emails): `npx wrangler secret put ALLOWED_EMAILS`.
 		"ACCESS_TEAM_DOMAIN": "https://llangvilla.cloudflareaccess.com",
 		"ACCESS_AUD": "6bce59c81e467c8434bd0132cedebfba2a3decdecfd82e3bfd61ff906a293ca8"
 	},
-	// Pull request previews (`wrangler preview` in Workers Builds). They read the production
-	// database so the grid shows real ratings, but stay read-only: with the Access vars empty,
-	// the API refuses every write.
+	// Pull request previews (Workers Builds). They use their own database, albums-preview, which the weekly
+	// sync fills with the same albums and the 1001 ratings, so a preview can never touch production data.
+	// With the Access vars empty, previews refuse every write anyway. wrangler.preview-migrations.jsonc
+	// points wrangler's migration and execute commands at the same database.
 	"previews": {
 		"vars": {
 			"ACCESS_TEAM_DOMAIN": "",
@@ -41,7 +46,8 @@
 		"d1_databases": [
 			{
 				"binding": "DB",
-				"database_id": "0b36c750-4afc-489f-b68d-0aae0f6001f9"
+				"database_name": "albums-preview",
+				"database_id": "8e33d274-bb47-4727-b371-904d52b045fb"
 			}
 		]
 	}
