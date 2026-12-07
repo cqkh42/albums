@@ -15,14 +15,23 @@ import json
 import pathlib
 import re
 import shutil
+import unicodedata
+from urllib.parse import urlsplit
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 DATA = ROOT / "data" / "albums-stats.json"
 # The project history carries each generated album's Wikipedia URL; the stats pool doesn't.
 PROJECT = ROOT / "data" / "project-cqkh42.json"
+# Wikipedia links read off the 1001 album pages, and running times from Spotify (both by Spotify id).
+LINKS = ROOT / "data" / "album-links.json"
+DURATIONS = ROOT / "data" / "album-durations.json"
 SITE = ROOT / "site"
 TEMPLATE = SITE / "index.template.html"
 OUT = ROOT / "_site"
+
+# Hosts each kind of link may point at.
+HOSTS_1001 = ("1001albumsgenerator.com",)
+HOSTS_WIKI = ("*.wikipedia.org",)
 
 # Covers are mostly on Spotify's CDN; a few come from Wikimedia or Apple.
 HOSTS_COVER = ("i.scdn.co", "upload.wikimedia.org", "*.mzstatic.com")
@@ -47,14 +56,65 @@ CSP = "; ".join([
 ])
 
 
+def safe_url(url, hosts):
+    """Return url if it is an https: URL on one of hosts, else None.
 
-def tile(album, wiki):
-    images = sorted(album.get("images") or [], key=lambda i: i["width"])
+    A host written "*.example.org" matches example.org and any subdomain of it. URLs with
+    credentials, an explicit port, whitespace or control characters are refused.
+    """
+    if not isinstance(url, str) or not url or any(c.isspace() or ord(c) < 32 or ord(c) == 127 for c in url):
+        return None
+    try:
+        parts = urlsplit(url)
+        port = parts.port
+    except ValueError:
+        return None
+    host = (parts.hostname or "").lower()
+    if parts.scheme != "https" or not host or parts.username or parts.password or port is not None:
+        return None
+    for allowed in hosts:
+        if allowed.startswith("*."):
+            if host == allowed[2:] or host.endswith(allowed[1:]):
+                return url
+        elif host == allowed:
+            return url
+    return None
+
+
+def slugify(text):
+    text = unicodedata.normalize("NFKD", text or "").encode("ascii", "ignore").decode()
+    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
+
+
+def slugs(albums):
+    """A readable, stable id for each album's #album/<slug> link: the 1001 slug ("rumours"),
+    with the artist added where two albums share one ("third-portishead")."""
+    base = [slugify(a.get("slug") or a.get("name")) or slugify(a.get("spotifyId")) for a in albums]
+    counts = {}
+    for b in base:
+        counts[b] = counts.get(b, 0) + 1
+    out, seen = [], set()
+    for a, b in zip(albums, base):
+        s = b if counts[b] == 1 else f"{b}-{slugify(a.get('artist'))}".strip("-")
+        if s in seen:  # still clashing (same title, same artist): fall back to the Spotify id
+            s = slugify(a.get("spotifyId")) or f"{s}-{len(seen)}"
+        seen.add(s)
+        out.append(s)
+    return out
+
+
+def tile(album, slug, wiki, durations):
+    esc = lambda s: html.escape(str(s), quote=True)
+    images = sorted((i for i in album.get("images") or []
+                     if safe_url(i.get("url"), HOSTS_COVER) and isinstance(i.get("width"), int)),
+                    key=lambda i: i["width"])
     name = album.get("name", "")
     artist = album.get("artist", "")
     year = (album.get("releaseDate") or "")[:4]
     label = f"{name} by {artist}" + (f" ({year})" if year else "")
-    esc = lambda s: html.escape(s, quote=True)
+    spotify = album.get("spotifyId") or ""
+    if not re.fullmatch(r"[A-Za-z0-9]+", spotify):
+        spotify = ""
     if images:
         # Default to the ~300px cover; srcset lets the browser drop to 64px or step up to 640px.
         src = next((i for i in images if i["width"] >= 250), images[-1])["url"]
@@ -64,13 +124,20 @@ def tile(album, wiki):
         img = (f'<img src="{esc(src)}" srcset="{srcset}" sizes="auto, 150px" '
                f'width="300" height="300" alt="{esc(label)}" loading="lazy" decoding="async">')
     else:
-        img = f'<span class="missing">{esc(name)}</span>'
-    href = album.get("globalReviewsUrl") or "#"
-    data = (f'data-spotify="{esc(album.get("spotifyId") or "")}" '
+        img = f'<span class="missing"><span>{esc(name)}</span><span>{esc(artist)}</span></span>'
+    href = safe_url(album.get("globalReviewsUrl"), HOSTS_1001) or "#"
+    data = (f'data-spotify="{esc(spotify)}" data-slug="{esc(slug)}" '
             f'data-artist="{esc(artist)}" data-name="{esc(name)}" data-year="{esc(year)}"')
-    if wiki.get(album.get("spotifyId")):
-        data += f' data-wiki="{esc(wiki[album["spotifyId"]])}"'
+    if wiki.get(spotify):
+        data += f' data-wiki="{esc(wiki[spotify])}"'
+    duration = durations.get(spotify)
+    if isinstance(duration, int) and duration > 0:
+        data += f' data-duration="{duration}"'
     return f'<li {data}><a href="{esc(href)}" title="{esc(label)}">{img}</a></li>'
+
+
+def load(path, default):
+    return json.loads(path.read_text()) if path.exists() else default
 
 
 def asset(path, out_dir):
@@ -107,12 +174,18 @@ def headers():
 def main():
     albums = json.loads(DATA.read_text())["albums"]
     wiki = {}
-    if PROJECT.exists():
-        for h in json.loads(PROJECT.read_text()).get("history") or []:
-            a = h.get("album") or {}
-            if a.get("spotifyId") and a.get("wikipediaUrl"):
-                wiki[a["spotifyId"]] = a["wikipediaUrl"]
-    tiles = "\n".join(tile(a, wiki) for a in albums)
+    for sid, links in load(LINKS, {}).items():
+        url = safe_url((links or {}).get("wikipedia"), HOSTS_WIKI)
+        if url:
+            wiki[sid] = url
+    # The project history's links win over the scraped ones.
+    for h in load(PROJECT, {}).get("history") or []:
+        a = h.get("album") or {}
+        url = safe_url(a.get("wikipediaUrl"), HOSTS_WIKI)
+        if a.get("spotifyId") and url:
+            wiki[a["spotifyId"]] = url
+    durations = load(DURATIONS, {})
+    tiles = "\n".join(tile(a, s, wiki, durations) for a, s in zip(albums, slugs(albums)))
 
     if OUT.exists():
         shutil.rmtree(OUT)
