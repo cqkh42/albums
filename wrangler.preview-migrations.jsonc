@@ -1,0 +1,15 @@
+{
+	// Only for wrangler's D1 commands against the preview database (see "previews" in wrangler.jsonc):
+	//   npx wrangler d1 migrations apply PREVIEW_DB --remote --config wrangler.preview-migrations.jsonc
+	// The weekly sync runs these, so previews get the same schema and albums as production.
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "albums-preview-migrations",
+	"d1_databases": [
+		{
+			"binding": "PREVIEW_DB",
+			"database_name": "albums-preview",
+			"database_id": "8e33d274-bb47-4727-b371-904d52b045fb",
+			"migrations_dir": "migrations"
+		}
+	]
+}

@@ -80,7 +80,8 @@ export const albumLists = sqliteTable(
 export const ratings = sqliteTable(
   'ratings',
   {
-    albumId: integer('album_id').primaryKey().references(() => albums.id, { onDelete: 'cascade' }),
+    // RESTRICT: a rating is never deleted as a side effect of deleting or rebuilding its album.
+    albumId: integer('album_id').primaryKey().references(() => albums.id, { onDelete: 'restrict' }),
     rating: integer('rating').notNull(),
     favourite: integer('favourite', { mode: 'boolean' }).notNull().default(false),
     ratedAt: text('rated_at').notNull().default(sql`(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`),
@@ -91,3 +92,12 @@ export const ratings = sqliteTable(
     check('ratings_rated_at_iso', sql`${t.ratedAt} GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T*Z'`),
   ],
 );
+
+/**
+ * Albums whose 1001 rating the weekly sync has already copied in. The sync imports a 1001 rating only once,
+ * so a rating cleared on the site stays cleared.
+ */
+export const ratingImports = sqliteTable('rating_imports', {
+  albumId: integer('album_id').primaryKey().references(() => albums.id, { onDelete: 'cascade' }),
+  importedAt: text('imported_at').notNull().default(sql`(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`),
+});

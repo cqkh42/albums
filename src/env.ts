@@ -5,8 +5,8 @@ export type Bindings = {
   ACCESS_TEAM_DOMAIN?: string;
   /** The Access application's Audience (AUD) tag. */
   ACCESS_AUD?: string;
-  /** Local development only: allow writes while Access is not configured. */
+  /** Local development only (honoured on localhost alone): allow writes while Access is not configured. */
   ALLOW_UNAUTHENTICATED_WRITES?: string;
 };
 
-export type AppEnv = { Bindings: Bindings; Variables: { user?: string } };
+export type AppEnv = { Bindings: Bindings; Variables: { user: string } };

@@ -1,0 +1,17 @@
+# Tooling for the Python scripts in scripts/ (the weekly 1001 sync). The scripts use the standard library only;
+# ruff and pytest are for development and CI:  pip install ruff==0.16.9 pytest==9.1.1
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"  # the runner's python3 (ubuntu-latest)
+src = ["scripts", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["scripts"]
+addopts = ["-ra", "--strict-markers", "--strict-config"]
+xfail_strict = true
+filterwarnings = ["error"]
