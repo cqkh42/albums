@@ -1,6 +1,7 @@
 name: CI
 
-# Checks every pull request and push to main: types, schema/migration drift, Worker tests, and that the Worker bundles.
+# Checks every pull request and push to main: types, schema/migration drift, Worker tests, and that the Worker bundles;
+# and for the Python sync scripts, lint, formatting and tests.
 on:
   pull_request:
   push:
@@ -28,3 +29,17 @@ jobs:
         run: |
           mkdir -p _site
           npx wrangler deploy --dry-run --outdir /tmp/worker-bundle
+
+  python:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12" # the scripts run on the runner's own python3 in the sync workflow
+      # Development tools only: the scripts themselves use the standard library.
+      - run: pip install ruff==0.16.9 pytest==9.1.1
+      - run: ruff check
+      - run: ruff format --check
+      - run: pytest
