@@ -1,8 +1,7 @@
 import { createExecutionContext, env, waitOnExecutionContext } from 'cloudflare:test';
 import { exportJWK, generateKeyPair, type JWK, SignJWT } from 'jose';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { backupRatings } from '../src/backup';
-import worker, { app } from '../src/index';
+import app from '../src/index';
 
 const ISS = 'https://test.cloudflareaccess.com';
 let privateKey: CryptoKey;
@@ -68,20 +67,14 @@ describe('auth on /api/admin', () => {
     const other = await token(undefined, 'someone-else');
     expect((await put('1', { rating: 4 }, { 'Cf-Access-Jwt-Assertion': other })).status).toBe(401);
   });
-  it('accepts a valid token for an allowed email in the header or the CF_Authorization cookie', async () => {
+  it('accepts a valid token in the header or the CF_Authorization cookie', async () => {
     const t = await token();
     expect((await put('1', { rating: 4 }, { 'Cf-Access-Jwt-Assertion': t })).status).toBe(200);
     expect((await put('1', { rating: 5 }, { cookie: `CF_Authorization=${t}` })).status).toBe(200);
   });
-  it('rejects a valid token for an email that is not allowed, or with no email', async () => {
-    const stranger = await token({ email: 'mallory@evil.test' });
-    expect((await put('1', { rating: 4 }, { 'Cf-Access-Jwt-Assertion': stranger })).status).toBe(401);
+  it('rejects a token with no email, such as a service token', async () => {
     const service = await token({ common_name: 'service-token' });
     expect((await put('1', { rating: 4 }, { 'Cf-Access-Jwt-Assertion': service })).status).toBe(401);
-  });
-  it('lets nobody write when ALLOWED_EMAILS is unset', async () => {
-    const res = await call('/api/admin/ratings/1', { method: 'DELETE', headers: await auth() }, { ...env, ALLOWED_EMAILS: undefined });
-    expect(res.status).toBe(401);
   });
   it('refuses writes when Access is not configured, even with a token', async () => {
     const res = await call('/api/admin/ratings/1', { method: 'DELETE', headers: await auth() }, { ...env, ACCESS_AUD: '' });
@@ -167,21 +160,11 @@ describe('the rest of the Worker', () => {
   });
   it('escapes the host on the /login fallback page', async () => {
     const res = await call('/login');
-    expect(res.status).toBe(403);
+    expect(res.status).toBe(503);
     expect(await res.text()).toContain('<code>localhost/login</code>');
   });
   it('404s unknown API paths, including the retired /api/ratings', async () => {
     expect((await call('/api/ratings')).status).toBe(404);
     expect((await call('/api/nope')).status).toBe(404);
-  });
-  it('backs up ratings to R2 on the cron trigger', async () => {
-    await put('1', { rating: 4, favourite: true }, await auth());
-    const key = await backupRatings(env, new Date('2026-12-07T03:23:00Z'));
-    expect(key).toBe('ratings/2026-12-07.json');
-    const saved = await (await env.BACKUPS.get(key))?.json<{ ratings: unknown[] }>();
-    expect(saved?.ratings).toEqual([
-      { albumId: 1, spotifyId: 'sp1', title: 'Blue', artist: 'Joni Mitchell', rating: 4, favourite: true, ratedAt: expect.any(String) },
-    ]);
-    expect(typeof worker.scheduled).toBe('function');
   });
 });

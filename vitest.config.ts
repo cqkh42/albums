@@ -12,7 +12,6 @@ export default defineConfig(async () => {
             TEST_MIGRATIONS: migrations,
             ACCESS_TEAM_DOMAIN: 'https://test.cloudflareaccess.com',
             ACCESS_AUD: 'test-aud',
-            ALLOWED_EMAILS: 'jack@example.com, other@example.com',
             ALLOW_UNAUTHENTICATED_WRITES: '',
           },
         },

@@ -6,8 +6,7 @@ import { html } from 'hono/html';
 import { HTTPException } from 'hono/http-exception';
 import { secureHeaders } from 'hono/secure-headers';
 import { accessConfig, accessUser, devWrites, requireAccess } from './auth';
-import { backupRatings } from './backup';
-import type { AppEnv, Bindings } from './env';
+import type { AppEnv } from './env';
 import { albumLists, albums, lists, ratings } from './schema';
 import { albumIdParam, listQuery, ratingBody } from './validation';
 
@@ -172,12 +171,11 @@ const app = new Hono<AppEnv>()
     return c.html(
       html`<!DOCTYPE html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Sign in</title>
 <body style="font:15px/1.5 system-ui,sans-serif;background:#0e0e0f;color:#f1f1f2;max-width:34rem;margin:15vh auto;padding:0 20px">
-<h1 style="font-size:20px">You can't rate albums here</h1>
-<p>Either this account isn't allowed to rate, or the request reached the site without a Cloudflare Access sign-in.
-If it's yours, check that the Access application covers <code>${host}/login</code>, that its AUD tag matches the site's
-settings, and that your email is in the Worker's <code>ALLOWED_EMAILS</code> secret.</p>
+<h1 style="font-size:20px">Sign-in isn't set up</h1>
+<p>This page should be protected by Cloudflare Access, but the request reached the site without an Access sign-in.
+Check that the Access application includes <code>${host}/login</code> and that its AUD tag matches the site's settings.</p>
 <p><a style="color:inherit" href="/">Back to the albums</a></p>`,
-      403,
+      503,
     );
   })
   .all('/api/*', (c) => c.json({ error: 'Not found' }, 404))
@@ -190,11 +188,4 @@ app.onError((err, c) => {
   return c.json({ error: 'Internal error' }, 500);
 });
 
-export { app };
-
-export default {
-  fetch: app.fetch,
-  async scheduled(_controller, env, ctx) {
-    ctx.waitUntil(backupRatings(env));
-  },
-} satisfies ExportedHandler<Bindings>;
+export default app;

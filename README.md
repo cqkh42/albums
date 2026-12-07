@@ -8,8 +8,7 @@ A grid of every album cover in the [1001 Albums Generator](https://1001albumsgen
 - `src/`: the Worker. [Hono](https://hono.dev) serves `/api/*` and `/login`; everything else is the static grid.
   - `schema.ts`: the D1 tables, defined with [Drizzle](https://orm.drizzle.team). The single source of truth for the database.
   - `validation.ts`: request validation with Zod.
-  - `auth.ts`: the Cloudflare Access JWT check and the `ALLOWED_EMAILS` allowlist.
-  - `backup.ts`: the daily ratings backup to R2.
+  - `auth.ts`: the Cloudflare Access JWT check.
 - `migrations/`: SQL migrations generated from `schema.ts` by drizzle-kit.
 - `test/`: Worker tests (Vitest in the Workers runtime, on a local D1 with the migrations applied).
 - `data/`: snapshots of the 1001 API plus the looked-up links and durations, refreshed and committed by the weekly sync.
@@ -49,19 +48,13 @@ Reads are public; writes live under `/api/admin`, which Cloudflare Access protec
 
 The site and its ratings are public; only signed-in users can rate. One Access application (self-hosted) on `albums.jack.cooper-mcewan.com` covers two paths, `/login` and `/api/admin/*`, with an Allow policy for my email. Leave its *Cookie Path Attribute* off, so the sign-in cookie is sent across the whole site and the page can tell I'm signed in.
 
-`/login` just redirects home once Access has signed you in. The Worker verifies the Access JWT itself (RS256, header on protected paths, `CF_Authorization` cookie elsewhere) against `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` in `wrangler.jsonc`, then checks the token's email against the `ALLOWED_EMAILS` secret, so a loose Access policy can't open writes. Set it once, and again whenever the list changes:
-
-```sh
-npx wrangler secret put ALLOWED_EMAILS   # comma-separated emails
-```
-
-Until the Access vars and `ALLOWED_EMAILS` are all set, nobody can rate. Every write is logged with the signed-in email.
+`/login` just redirects home once Access has signed you in. The Worker verifies the Access JWT itself (RS256, header on protected paths, `CF_Authorization` cookie elsewhere) against `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` in `wrangler.jsonc`. Until both are set, nobody can rate. Who can sign in is the Access policy's job, so keep it to my email. Every write is logged with the signed-in email.
 
 ### Previews and backups
 
 Pull request previews (Workers Builds) bind `DB` to their own database, `albums-preview`, and have the Access vars blanked, so they can't read or write production. The weekly sync applies migrations to it through `wrangler.preview-migrations.jsonc` and loads the same albums, with the 1001 ratings standing in for the site's.
 
-A cron trigger copies every rating to the R2 bucket `albums-backups` daily, as `ratings/YYYY-MM-DD.json` (with each album's Spotify id, title and artist). D1 Time Travel also keeps point-in-time history (30 days on the Workers paid plan, 7 on free) (`npx wrangler d1 time-travel restore albums --timestamp=...`).
+Ratings are backed up by D1 Time Travel, which keeps point-in-time history (30 days on the Workers paid plan, 7 on free): `npx wrangler d1 time-travel restore albums --timestamp=...`. `ON DELETE RESTRICT` on `ratings` stops an album delete or table rebuild from taking ratings with it.
 
 ## Sync from 1001
 

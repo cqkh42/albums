@@ -23,14 +23,10 @@
 			"migrations_dir": "migrations"
 		}
 	],
-	// Daily ratings backups (src/backup.ts), written by the cron trigger below.
-	"r2_buckets": [{ "binding": "BACKUPS", "bucket_name": "albums-backups" }],
-	"triggers": { "crons": ["23 3 * * *"] },
 	"vars": {
 		// Cloudflare Access protects only /login and /api/admin/* (the writes); the site and the
 		// read API stay public. Set the team domain, e.g. "https://<team>.cloudflareaccess.com",
-		// and the Access application's AUD tag. Until both are set, nobody can rate. Who may rate is the
-		// ALLOWED_EMAILS secret (comma-separated emails): `npx wrangler secret put ALLOWED_EMAILS`.
+		// and the Access application's AUD tag. Until both are set, nobody can rate.
 		"ACCESS_TEAM_DOMAIN": "https://llangvilla.cloudflareaccess.com",
 		"ACCESS_AUD": "6bce59c81e467c8434bd0132cedebfba2a3decdecfd82e3bfd61ff906a293ca8"
 	},
