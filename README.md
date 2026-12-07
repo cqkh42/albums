@@ -15,9 +15,12 @@ A grid of every album cover in the [1001 Albums Generator](https://1001albumsgen
 - `seed/` (generated, not committed): the SQL that `sync_sql.py` writes for D1.
 - `scripts/sync_sql.py`: turns the 1001 snapshots in `data/` into idempotent SQL for D1.
 - `scripts/fetch_durations.py`: sums album track lengths from the Spotify Web API into `data/album-durations.json`.
-- `scripts/fetch_links.py`: reads Wikipedia and Apple Music links off the 1001 album pages into `data/album-links.json`.
+- `scripts/fetch_links.py`: finds Wikipedia links (Wikidata, then the 1001 album pages) for `data/album-links.json`.
+- `scripts/_common.py`: what the three sync scripts share (paths, atomic JSON writes, HTTP retries, Retry-After).
+- `tests/`: pytest tests for the sync scripts, offline, on an in-memory SQLite built from `migrations/`.
+- `pyproject.toml`: ruff and pytest settings for the Python scripts.
 - `.github/workflows/sync-1001.yml`: weekly sync from the 1001 API into D1.
-- `.github/workflows/ci.yml`: on every pull request, type checks, checks the migrations match the schema, runs the tests, and bundles the Worker.
+- `.github/workflows/ci.yml`: on every pull request, type checks, checks the migrations match the schema, runs the tests, and bundles the Worker; lints and tests the Python scripts.
 
 ## Data model
 
@@ -49,11 +52,19 @@ The site and its ratings are public; only signed-in users can rate. One Access a
 
 ## Sync from 1001
 
-The workflow runs every Monday and can be run by hand from the Actions tab. It applies pending migrations, upserts albums and stats, takes albums that left the pool off the list (keeping them and any rating), adds 1001 ratings only for albums not yet rated here, and commits refreshed snapshots so the grid redeploys. It needs the repository secret `CLOUDFLARE_API_TOKEN` (Account > D1 > Edit) and the repository variable `CLOUDFLARE_ACCOUNT_ID`.
+The workflow runs every Monday and can be run by hand from the Actions tab. It applies pending migrations, upserts albums and stats, takes albums that left the pool off the list (keeping them and any rating), copies in 1001 ratings, and commits refreshed snapshots so the grid redeploys. It needs the repository secret `CLOUDFLARE_API_TOKEN` (Account > D1 > Edit) and the repository variable `CLOUDFLARE_ACCOUNT_ID`.
 
-The API has no Wikipedia link for most albums, so `scripts/fetch_links.py` reads the Wikipedia and Apple Music links off each album's public 1001 page into `data/album-links.json`, which the sync stores in D1 (`albums.wikipedia_url`, `albums.apple_music_url`). For every album still without a Wikipedia link it first asks Wikidata in bulk (items carrying the album's Spotify ID, P2205), then reads 1001 pages one at a time for up to 20 minutes, slowing down on 429 and stopping on 403, since the site rate-limits hard. Albums it doesn't reach are tried again next run.
+`scripts/sync_sql.py` writes the SQL; D1 runs each file as one transaction, so the script makes sure no statement can fail it:
 
-Album running times come from the Spotify Web API: `scripts/fetch_durations.py` sums each album's track lengths into `data/album-durations.json`, stored as `albums.duration_ms`, again only for albums without one. It uses a Spotify developer app (client-credentials flow) through the repository secret `SPOTIFY_CLIENT_SECRET` and `SPOTIFY_CLIENT_ID` (a repository variable or secret), and does nothing without them. Since February 2026 a development-mode app needs its owner on Spotify Premium and gets one call per album (no batch lookup), so the first run makes ~1100 calls.
+- **Albums are matched by Spotify id.** When an album's Spotify id changes upstream, 1001 keeps the album's own id (stored as `album_lists.external_id`), so the sync finds the album by that and gives it the new Spotify id. It keeps its own id, and with it its rating, link and running time. If another album already holds the new Spotify id, both are left as they are (nothing is deleted), and the list entry never collides. `fetch_links.py` and `fetch_durations.py` move their entries to the new id too, by comparing the snapshot with the last committed one.
+- **One bad row can't fail the sync.** An album the database's CHECK constraints would refuse (blank title, year outside 1900–2100, negative votes, an average outside 0–5, a NaN) is skipped with a warning in the run log and stays on the list unchanged. A snapshot of fewer than 1000 albums is refused outright, as a bad download.
+- **Each 1001 rating is copied in once.** `rating_imports` records every album whose 1001 rating the sync has seen. A rating is copied in only for an album with no rating and no import record, so a rating made on the site always wins, and a rating cleared on the site stays cleared.
+
+The API has no Wikipedia link for most albums, so `scripts/fetch_links.py` looks them up into `data/album-links.json`, which the sync stores in `albums.wikipedia_url` (never clearing one). For every album still without a link it first asks Wikidata in bulk (items carrying the album's Spotify ID, P2205), then reads the album's 1001 page, one at a time for up to 20 minutes, slowing down on 429 and stopping on 403, since the site rate-limits hard. Albums it doesn't reach are tried again next run. An album whose page has no Wikipedia link is marked `{"checked": "YYYY-MM-DD"}` and its page isn't read again for 8 weeks.
+
+Album running times come from the Spotify Web API: `scripts/fetch_durations.py` sums each album's track lengths into `data/album-durations.json`, stored as `albums.duration_ms`, again only for albums without one. It uses a Spotify developer app (client-credentials flow) through the repository secret `SPOTIFY_CLIENT_SECRET` and `SPOTIFY_CLIENT_ID` (a repository variable or secret), and does nothing without them. Since February 2026 a development-mode app needs its owner on Spotify Premium and gets one call per album (no batch lookup) and a few hundred calls a day; when Spotify asks for a long pause the script stops and carries on next week. An album Spotify doesn't know is marked `{"checked": "YYYY-MM-DD"}` and asked about again after 8 weeks.
+
+Both lookup scripts save as they go, with atomic writes, and never fail the sync.
 
 ## Local development
 
@@ -67,6 +78,8 @@ npx wrangler d1 execute albums --local --file seed/ratings.sql
 python3 scripts/build.py && npm run dev
 npm test           # Worker tests
 npm run typecheck
+pip install ruff==0.16.9 pytest==9.1.1
+pytest && ruff check && ruff format --check   # sync script tests and lint
 ```
 
 Change the schema in `src/schema.ts`, then `npm run db:generate` to write a migration. Merging it to main applies it to D1. The migration and the new Worker code deploy at the same moment, in no fixed order, so add a column in one merge and start reading it in a later one.
