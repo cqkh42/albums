@@ -10,17 +10,18 @@
     "db:migrate:local": "wrangler d1 migrations apply albums --local",
     "db:migrate:remote": "wrangler d1 migrations apply albums --remote",
     "db:sync-sql": "python3 scripts/sync_sql.py",
-    "test": "vitest run"
+    "test": "vitest run",
+    "lint": "biome lint"
   },
   "dependencies": {
     "@hono/zod-validator": "^0.7.0",
     "drizzle-orm": "^0.45.4",
-    "drizzle-zod": "^0.8.3",
     "hono": "^4.13.23",
     "jose": "^6.3.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@biomejs/biome": "^2.6.10",
     "@cloudflare/vitest-plugin": "^1.10.3",
     "@cloudflare/workers-types": "^5.20261203.1",
     "@types/node": "^22.20.7",
@@ -29,5 +30,8 @@
     "vitest": "^5.1.2",
     "wrangler": "^4.171.0"
   },
-  "packageManager": "npm@10.9.9"
+  "packageManager": "npm@10.9.9",
+  "engines": {
+    "node": ">=22"
+  }
 }

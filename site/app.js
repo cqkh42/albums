@@ -175,7 +175,10 @@
   const hay = new Map();
   const haystack = li => {
     let h = hay.get(li);
-    if (h === undefined) hay.set(li, h = plain(`${li.dataset.name} ${li.dataset.artist}`));
+    if (h === undefined) {
+      h = plain(`${li.dataset.name} ${li.dataset.artist}`);
+      hay.set(li, h);
+    }
     return h;
   };
   function shows(li) {
@@ -320,7 +323,7 @@
   const width = () => grid.clientWidth || document.documentElement.clientWidth || 1;
   function setCols(n) {
     grid.style.gridTemplateColumns = `repeat(${n}, minmax(0, 1fr))`;
-    zoom.style.setProperty('--fill', (+zoom.max ? (zoom.value / zoom.max) * 100 : 0) + '%');
+    zoom.style.setProperty('--fill', `${+zoom.max ? (zoom.value / zoom.max) * 100 : 0}%`);
     zoom.setAttribute('aria-valuetext', `${n} across`);
   }
   function fitZoom() {
@@ -515,10 +518,10 @@
       heart.title = r.rating ? 'Favourite' : 'Rate it first to favourite it';
     } else if (r.rating) {
       starsView.setAttribute('aria-label', `Rated ${r.rating} of 5`);
-      [...starsView.children].forEach((s, i) => s.classList.toggle('on', i < r.rating));
+      for (const [i, s] of [...starsView.children].entries()) s.classList.toggle('on', i < r.rating);
     }
     const d = r.rating && r.ratedAt ? new Date(r.ratedAt) : null;
-    when.hidden = !(d && !isNaN(d));
+    when.hidden = !(d && !Number.isNaN(d.getTime()));
     when.textContent = when.hidden ? '' : `Rated ${rated.format(d)}`;
     clearBtn.hidden = !edit || !r.rating || !confirmBox.hidden;
     if (!edit || !r.rating) endConfirm(false);
@@ -528,7 +531,7 @@
   function fillCard(li) {
     const img = li.querySelector('img');
     const urls = img ? img.srcset.split(',').map(s => s.trim().split(/\s+/)).filter(p => p[0])
-      .sort((a, b) => parseInt(b[1]) - parseInt(a[1])) : [];
+      .sort((a, b) => Number.parseInt(b[1], 10) - Number.parseInt(a[1], 10)) : [];
     const small = img && (img.currentSrc || img.getAttribute('src'));
     cover.hidden = !small;
     cover.src = small || '';
@@ -674,7 +677,7 @@
     const n = +e.target.closest('button')?.dataset.star || 0;
     if (starsEdit.dataset.hover !== String(n)) starsEdit.classList.remove('settled');
     starsEdit.dataset.hover = n;
-    starButtons.forEach(b => b.classList.toggle('hover', +b.dataset.star <= n));
+    for (const b of starButtons) b.classList.toggle('hover', +b.dataset.star <= n);
   });
   starsEdit.addEventListener('mouseleave', () => { starsEdit.classList.remove('settled'); delete starsEdit.dataset.hover; });
 
@@ -690,7 +693,10 @@
     const id = li.dataset.id;
     if (!id) return;
     let s = saves.get(id);
-    if (!s) saves.set(id, s = { confirmed: readLocal(li), seq: 0, busy: false });
+    if (!s) {
+      s = { confirmed: readLocal(li), seq: 0, busy: false };
+      saves.set(id, s);
+    }
     s.seq++;
     setLocal(li, next);
     if (li === current) { say(''); drawRating(); }

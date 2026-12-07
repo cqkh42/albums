@@ -10,6 +10,7 @@ The CSS, script and favicon are copied into _site/assets/ with a content hash in
 they can be cached for a year; _site/_headers sets that, a short cache on the page itself, and a
 Content-Security-Policy that allows no inline script or style.
 """
+
 import hashlib
 import html
 import json
@@ -44,17 +45,19 @@ def sources(hosts):
 
 
 # Everything comes from this origin except the covers.
-CSP = "; ".join([
-    "default-src 'self'",
-    f"img-src 'self' {sources(HOSTS_COVER)}",
-    "script-src 'self'",
-    "style-src 'self'",
-    "connect-src 'self'",
-    "object-src 'none'",
-    "frame-ancestors 'none'",
-    "base-uri 'none'",
-    "form-action 'none'",
-])
+CSP = "; ".join(
+    [
+        "default-src 'self'",
+        f"img-src 'self' {sources(HOSTS_COVER)}",
+        "script-src 'self'",
+        "style-src 'self'",
+        "connect-src 'self'",
+        "object-src 'none'",
+        "frame-ancestors 'none'",
+        "base-uri 'none'",
+        "form-action 'none'",
+    ]
+)
 
 
 def safe_url(url, hosts):
@@ -95,7 +98,7 @@ def slugs(albums):
     for b in base:
         counts[b] = counts.get(b, 0) + 1
     out, seen = [], set()
-    for a, b in zip(albums, base):
+    for a, b in zip(albums, base, strict=True):
         s = b if counts[b] == 1 else f"{b}-{slugify(a.get('artist'))}".strip("-")
         if s in seen:  # still clashing (same title, same artist): fall back to the Spotify id
             s = slugify(a.get("spotifyId")) or f"{s}-{len(seen)}"
@@ -104,11 +107,19 @@ def slugs(albums):
     return out
 
 
+def esc(s):
+    return html.escape(str(s), quote=True)
+
+
 def tile(album, slug, wiki, durations):
-    esc = lambda s: html.escape(str(s), quote=True)
-    images = sorted((i for i in album.get("images") or []
-                     if safe_url(i.get("url"), HOSTS_COVER) and isinstance(i.get("width"), int)),
-                    key=lambda i: i["width"])
+    images = sorted(
+        (
+            i
+            for i in album.get("images") or []
+            if safe_url(i.get("url"), HOSTS_COVER) and isinstance(i.get("width"), int)
+        ),
+        key=lambda i: i["width"],
+    )
     name = album.get("name", "")
     artist = album.get("artist", "")
     year = (album.get("releaseDate") or "")[:4]
@@ -119,16 +130,20 @@ def tile(album, slug, wiki, durations):
     if images:
         # Default to the ~300px cover; srcset lets the browser drop to 64px or step up to 640px.
         src = next((i for i in images if i["width"] >= 250), images[-1])["url"]
-        srcset = ", ".join(f'{esc(i["url"])} {i["width"]}w' for i in images)
+        srcset = ", ".join(f"{esc(i['url'])} {i['width']}w" for i in images)
         # sizes="auto" lets the browser size the download to the tile's real width at the
         # current zoom (Chromium); others fall back to 150px, which picks the 300px cover.
-        img = (f'<img src="{esc(src)}" srcset="{srcset}" sizes="auto, 150px" '
-               f'width="300" height="300" alt="{esc(label)}" loading="lazy" decoding="async">')
+        img = (
+            f'<img src="{esc(src)}" srcset="{srcset}" sizes="auto, 150px" '
+            f'width="300" height="300" alt="{esc(label)}" loading="lazy" decoding="async">'
+        )
     else:
         img = f'<span class="missing"><span>{esc(name)}</span><span>{esc(artist)}</span></span>'
     href = safe_url(album.get("globalReviewsUrl"), HOSTS_1001) or "#"
-    data = (f'data-spotify="{esc(spotify)}" data-slug="{esc(slug)}" '
-            f'data-artist="{esc(artist)}" data-name="{esc(name)}" data-year="{esc(year)}"')
+    data = (
+        f'data-spotify="{esc(spotify)}" data-slug="{esc(slug)}" '
+        f'data-artist="{esc(artist)}" data-name="{esc(name)}" data-year="{esc(year)}"'
+    )
     if wiki.get(spotify):
         data += f' data-wiki="{esc(wiki[spotify])}"'
     duration = durations.get(spotify)
@@ -152,24 +167,26 @@ def asset(path, out_dir):
 def headers():
     """Cloudflare's _headers file. Rules that match the same path add up (a header set by two rules
     is joined with a comma), so each Cache-Control comes from exactly one rule."""
-    return "\n".join([
-        "/*",
-        f"  Content-Security-Policy: {CSP}",
-        "  X-Content-Type-Options: nosniff",
-        "  Referrer-Policy: strict-origin-when-cross-origin",
-        "",
-        # The page names the current hashed assets, so browsers check it every time (a cheap 304
-        # when nothing has changed) rather than keep one that points at files no longer deployed.
-        "/",
-        "  Cache-Control: public, max-age=0, must-revalidate",
-        "/index.html",
-        "  Cache-Control: public, max-age=0, must-revalidate",
-        "",
-        # A hashed name changes with its content, so these never need checking again.
-        "/assets/*",
-        "  Cache-Control: public, max-age=31536000, immutable",
-        "",
-    ])
+    return "\n".join(
+        [
+            "/*",
+            f"  Content-Security-Policy: {CSP}",
+            "  X-Content-Type-Options: nosniff",
+            "  Referrer-Policy: strict-origin-when-cross-origin",
+            "",
+            # The page names the current hashed assets, so browsers check it every time (a cheap 304
+            # when nothing has changed) rather than keep one that points at files no longer deployed.
+            "/",
+            "  Cache-Control: public, max-age=0, must-revalidate",
+            "/index.html",
+            "  Cache-Control: public, max-age=0, must-revalidate",
+            "",
+            # A hashed name changes with its content, so these never need checking again.
+            "/assets/*",
+            "  Cache-Control: public, max-age=31536000, immutable",
+            "",
+        ]
+    )
 
 
 def main():
@@ -186,13 +203,14 @@ def main():
         if a.get("spotifyId") and url:
             wiki[a["spotifyId"]] = url
     durations = load(DURATIONS, {})
-    tiles = "\n".join(tile(a, s, wiki, durations) for a, s in zip(albums, slugs(albums)))
+    tiles = "\n".join(tile(a, s, wiki, durations) for a, s in zip(albums, slugs(albums), strict=True))
 
     if OUT.exists():
         shutil.rmtree(OUT)
     (OUT / "assets").mkdir(parents=True)
     page = TEMPLATE.read_text()
-    for marker, path in {"{{CSS}}": SITE / "app.css", "{{JS}}": SITE / "app.js", "{{FAVICON}}": SITE / "favicon.png"}.items():
+    assets = {"{{CSS}}": SITE / "app.css", "{{JS}}": SITE / "app.js", "{{FAVICON}}": SITE / "favicon.png"}
+    for marker, path in assets.items():
         page = page.replace(marker, asset(path, OUT / "assets"))
     left = set(re.findall(r"{{\w+}}", page)) - {"{{TILES}}"}
     if left:
