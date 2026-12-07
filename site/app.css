@@ -1,0 +1,250 @@
+:root {
+  color-scheme: dark;
+  --tile: 120px;
+  --bg: #0e0e0f;
+  --bar: rgba(38, 38, 40, .86);
+  --line: rgba(255, 255, 255, .08);
+  --control: rgba(255, 255, 255, .06);
+  --control-hover: rgba(255, 255, 255, .1);
+  --text: #f1f1f2;
+  --muted: #8d8d93;
+  --ease: cubic-bezier(.2, .7, .2, 1);
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--bg); color: var(--text);
+  font: 14px/1.4 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Header */
+header {
+  position: sticky; top: 0; z-index: 2;
+  display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 20px;
+  padding: 14px 20px 16px;
+  background: var(--bar);
+  -webkit-backdrop-filter: saturate(160%) blur(18px); backdrop-filter: saturate(160%) blur(18px);
+  border-bottom: 1px solid var(--line);
+  transition: box-shadow .25s var(--ease);
+}
+header.scrolled { box-shadow: 0 10px 30px -12px rgba(0, 0, 0, .7); }
+.field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.label { font-size: 10.5px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+.sort { flex: 1 1 200px; }
+.order { flex: 0 0 auto; }
+.zoom { flex: 2 1 240px; }
+
+/* Shared control surface */
+.surface {
+  height: 36px; border-radius: 10px;
+  background: var(--control); border: 1px solid var(--line);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .04);
+  transition: background .15s, border-color .15s;
+}
+.surface:hover { background: var(--control-hover); }
+:focus-visible { outline: 2px solid rgba(255, 255, 255, .7); outline-offset: 2px; }
+
+.select { position: relative; }
+select {
+  appearance: none; -webkit-appearance: none; width: 100%;
+  font: inherit; font-size: 14px; font-weight: 500; color: var(--text);
+  padding: 0 36px 0 12px; cursor: pointer;
+}
+select option { background: #2a2a2c; }
+.select svg { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); pointer-events: none; color: var(--muted); }
+
+.segmented { display: flex; padding: 3px; gap: 2px; }
+.segmented button {
+  display: flex; align-items: center; gap: 6px;
+  height: 100%; padding: 0 12px; border: 0; border-radius: 7px;
+  font: inherit; font-size: 13px; font-weight: 500; white-space: nowrap;
+  color: var(--muted); background: transparent; cursor: pointer;
+  transition: background .2s var(--ease), color .2s var(--ease);
+}
+.segmented button:hover { color: var(--text); }
+.segmented button[aria-pressed="true"] { color: #111; background: var(--text); box-shadow: 0 1px 3px rgba(0, 0, 0, .4); }
+.segmented button.shuffle { color: var(--text); }
+.segmented button.shuffle:active svg { transform: rotate(-180deg); }
+.segmented svg { transition: transform .35s var(--ease); }
+
+.slider { display: flex; align-items: center; gap: 12px; padding: 0 12px; color: var(--muted); }
+.slider svg { flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; }
+input[type=range] {
+  --fill: 20%;
+  flex: 1; min-width: 0; height: 18px; margin: 0;
+  appearance: none; -webkit-appearance: none; background: transparent; cursor: pointer;
+}
+input[type=range]::-webkit-slider-runnable-track {
+  height: 4px; border-radius: 4px;
+  background: linear-gradient(to right, var(--text) var(--fill), rgba(255, 255, 255, .14) var(--fill));
+}
+input[type=range]::-moz-range-track { height: 4px; border-radius: 4px; background: rgba(255, 255, 255, .14); }
+input[type=range]::-moz-range-progress { height: 4px; border-radius: 4px; background: var(--text); }
+input[type=range]::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 16px; height: 16px; margin-top: -6px; border-radius: 50%;
+  background: #fff; border: 0; box-shadow: 0 1px 4px rgba(0, 0, 0, .5), 0 0 0 4px rgba(255, 255, 255, .08);
+  transition: transform .15s var(--ease);
+}
+input[type=range]::-moz-range-thumb {
+  width: 16px; height: 16px; border-radius: 50%; background: #fff; border: 0;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, .5), 0 0 0 4px rgba(255, 255, 255, .08);
+}
+input[type=range]:active::-webkit-slider-thumb { transform: scale(1.15); }
+input[type=range]:focus-visible { outline: none; }
+input[type=range]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 4px rgba(255, 255, 255, .35); }
+
+/* Grid */
+ul {
+  list-style: none; margin: 0; padding: 0;
+  display: grid; gap: 0;
+  grid-template-columns: repeat(auto-fill, minmax(min(var(--tile), 100%), 1fr));
+}
+li { position: relative; aspect-ratio: 1 / 1; background: #19191b; overflow: hidden; }
+a { display: block; width: 100%; height: 100%; color: inherit; text-decoration: none; }
+img {
+  display: block; width: 100%; height: 100%; object-fit: cover;
+  color: transparent; font-size: 0;
+  opacity: 0; transition: opacity .4s var(--ease), transform .5s var(--ease), filter .3s var(--ease);
+}
+img.in { opacity: 1; }
+@media (hover: hover) {
+  a:hover img { transform: scale(1.05); filter: brightness(1.08); }
+}
+a:focus-visible { outline-offset: -2px; }
+.missing { display: grid; place-items: center; height: 100%; padding: 8px; text-align: center; font-size: 12px; color: var(--muted); }
+
+/* Ratings: badge on rated tiles */
+.badge {
+  position: absolute; left: 6px; bottom: 6px; z-index: 1;
+  display: flex; align-items: center; gap: 4px;
+  padding: 2px 7px 2px 6px; border-radius: 999px;
+  font-size: 12px; font-weight: 600; line-height: 18px; color: #fff;
+  background: rgba(14, 14, 15, .72); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+  pointer-events: none;
+  opacity: 0; transition: opacity .4s var(--ease);
+}
+/* Show the badge with its cover: once the image has faded in, or straight
+   away on a tile whose cover is missing or failed to load. */
+li:has(img.in) .badge, li:has(img.failed) .badge, li:not(:has(img)) .badge { opacity: 1; }
+.badge svg { display: block; }
+.badge .fav { color: #ff5c7a; }
+.badge .star { color: #ffd23f; }
+li[hidden] { display: none; }
+/* Sorting by rating: a full-width row between rated and unrated albums */
+li.divider {
+  grid-column: 1 / -1; aspect-ratio: auto; background: none;
+  padding: 28px 12px 12px; font-size: 13px; font-weight: 600; color: var(--muted);
+}
+.filter { flex: 1 1 160px; }
+.filter[hidden] { display: none; }
+
+/* Rating dialog */
+dialog {
+  --d-w: min(380px, calc(100vw - 32px));
+  width: var(--d-w); max-width: none; max-height: calc(100dvh - 24px); padding: 0;
+  border: 1px solid var(--line); border-radius: 16px;
+  color: var(--text); background: #1c1c1e; box-shadow: 0 30px 80px -20px rgba(0, 0, 0, .8);
+  overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain;
+}
+dialog::backdrop { background: rgba(0, 0, 0, .55); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }
+dialog[open] { animation: pop .22s var(--ease); }
+@keyframes pop { from { opacity: 0; transform: translateY(8px) scale(.98); } }
+/* Explicit sizes, not height: 100% (which Safari resolves against the dialog and stretches the cover).
+   On short screens the box gets shorter than it is wide and the cover letterboxes rather than crops. */
+.d-cover {
+  display: block; width: 100%; height: min(calc(var(--d-w) - 2px), 56dvh); aspect-ratio: auto;
+  object-fit: contain; background: #0b0b0c; opacity: 1; transform: none; filter: none;
+}
+.d-body { padding: 16px 18px 18px; display: grid; gap: 14px; }
+.d-title { margin: 0; font-size: 17px; font-weight: 650; line-height: 1.25; }
+.d-meta { margin: 2px 0 0; color: var(--muted); }
+.d-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+/* Pull the stars left so the first star lines up with the title, not its 40px tap box. */
+.stars { display: flex; gap: 2px; margin-left: -10px; }
+.stars button, .heart, .d-close {
+  display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 10px;
+  color: rgba(255, 255, 255, .22); background: transparent; cursor: pointer;
+  transition: color .12s, background .12s, transform .12s var(--ease);
+}
+.stars button:active, .heart:active { transform: scale(.9); }
+.stars button.on { color: #ffd23f; }
+.heart[aria-pressed="true"] { color: #ff5c7a; }
+.stars button:disabled, .heart:disabled { cursor: default; }
+.stars button:disabled:hover, .heart:disabled:hover { background: transparent; }
+.stars button:disabled:active, .heart:disabled:active { transform: none; }
+.heart[hidden] { display: none; }
+.d-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.d-head > div { min-width: 0; }
+.spotify, .wiki {
+  display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%;
+  flex: 0 0 auto; color: #1ed760; transition: background .12s, transform .12s var(--ease);
+}
+.d-icons { display: flex; flex: 0 0 auto; gap: 4px; }
+.wiki { color: #f2f2f2; }
+.wiki text { font: 600 15.5px/1 "Linux Libertine", "Hoefler Text", Georgia, "Times New Roman", serif; fill: #1c1c1e; }
+.spotify:active, .wiki:active { transform: scale(.9); }
+.spotify[hidden] { display: none; }
+.account {
+  flex: 0 0 auto; align-self: flex-end; margin-left: auto;
+  display: flex; align-items: center; height: 36px; padding: 0 2px;
+  font-size: 13px; font-weight: 500; color: var(--muted); white-space: nowrap;
+}
+.account[hidden] { display: none; }
+/* A little tab hangs from the middle of the bar's bottom edge. It folds the whole bar away,
+   leaving just the tab peeking down from the top of the screen; tapping it brings the bar back. */
+.fold {
+  position: absolute; top: 100%; left: 50%; transform: translateX(-50%);
+  display: grid; place-items: center; width: 56px; height: 20px; padding: 0 0 2px;
+  background: var(--bar); -webkit-backdrop-filter: saturate(160%) blur(18px); backdrop-filter: saturate(160%) blur(18px);
+  border: 1px solid var(--line); border-top: 0; border-radius: 0 0 14px 14px;
+  color: var(--muted); cursor: pointer; transition: color .15s;
+}
+/* A bigger invisible target than the tab itself, for thumbs. */
+.fold::before { content: ""; position: absolute; inset: -6px -14px -14px; }
+.fold svg { transition: transform .25s var(--ease); }
+header.folded { padding: 0; border-bottom: 0; background: none; box-shadow: none;
+  -webkit-backdrop-filter: none; backdrop-filter: none; }
+header.folded > :not(.fold) { display: none !important; }
+header.folded .fold svg { transform: rotate(180deg); }
+.account a { display: inline; width: auto; height: auto; color: var(--text); }
+/* Hover styles only where there's a real pointer: a tap on a phone leaves :hover stuck on
+   whatever ends up under the finger, such as the 1001 link after the card opens. */
+@media (hover: hover) {
+  .stars button:hover, .heart:hover, .spotify:hover, .wiki:hover { background: var(--control); }
+  .stars:hover button:not(:disabled) { color: rgba(255, 255, 255, .22); }
+  .stars:hover button.hover:not(:disabled) { color: #ffe27a; }
+  .d-actions a:hover, .linkish:hover { color: var(--text); }
+  .d-close:hover { background: rgba(14, 14, 15, .85); }
+  .account a:hover { text-decoration: underline; }
+  .fold:hover { color: var(--text); }
+}
+.d-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; }
+.d-actions a { display: inline; width: auto; height: auto; margin-left: auto; color: var(--muted); white-space: nowrap; }
+.linkish { white-space: nowrap; padding: 0; border: 0; font: inherit; color: var(--muted); background: none; cursor: pointer; text-decoration: underline; }
+.linkish[hidden] { display: none; }
+.d-note { margin: 0; font-size: 12.5px; color: var(--muted); }
+.d-note:empty { display: none; }
+.d-close {
+  position: absolute; top: 10px; right: 10px; width: 32px; height: 32px; border-radius: 50%;
+  color: #fff; background: rgba(14, 14, 15, .6); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+}
+/* showModal() focuses the first control, and Safari and Chrome draw a focus ring round the
+   close button on open. Focus the dialog itself instead, with no ring; Tab still reaches ×. */
+dialog:focus-visible { outline: none; }
+
+/* Phones in landscape: cover beside the details. */
+@media (orientation: landscape) and (max-height: 520px) {
+  dialog { --d-w: min(640px, calc(100vw - 32px)); }
+  dialog[open] { display: flex; align-items: stretch; }
+  .d-cover { flex: none; width: min(calc(100dvh - 26px), 300px); height: min(calc(100dvh - 26px), 300px); }
+  .d-body { flex: 1; min-width: 0; align-content: center; }
+  .d-close { left: 10px; right: auto; }
+}
+
+@media (max-width: 600px) {
+  header { padding: 10px 12px 12px; gap: 10px 10px; }
+  .segmented button span { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; }
+}
