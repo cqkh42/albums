@@ -209,7 +209,12 @@ def main():
         shutil.rmtree(OUT)
     (OUT / "assets").mkdir(parents=True)
     page = TEMPLATE.read_text()
-    assets = {"{{CSS}}": SITE / "app.css", "{{JS}}": SITE / "app.js", "{{FAVICON}}": SITE / "favicon.png"}
+    assets = {
+        "{{CSS}}": SITE / "app.css",
+        "{{JS}}": SITE / "app.js",
+        "{{FAVICON}}": SITE / "favicon.png",
+        "{{TOUCH_ICON}}": SITE / "apple-touch-icon.png",
+    }
     for marker, path in assets.items():
         page = page.replace(marker, asset(path, OUT / "assets"))
     left = set(re.findall(r"{{\w+}}", page)) - {"{{TILES}}"}
