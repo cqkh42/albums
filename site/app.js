@@ -1,6 +1,6 @@
-// The album grid: shuffle and sort the pre-rendered tiles, search, zoom, and the album card.
-// Ratings come from the Worker's /api; everything else works from the page alone.
-(() => {
+// The album grid: draw the tiles from the Worker's /api/albums (which reads D1), shuffle and sort them, search,
+// zoom, and the album card.
+(async () => {
   'use strict';
   const $ = (sel, root = document) => root.querySelector(sel);
   const grid = $('#grid');
@@ -11,7 +11,6 @@
   const filter = $('#filter');
   const header = $('header');
   const empty = $('#empty');
-  const tiles = [...grid.children];
   const link = li => li.firstElementChild;
   const baseTitle = document.title;
 
@@ -74,6 +73,75 @@
   };
   const minutes = ms => `${Math.round(ms / 60000)} min`;
   const rated = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+
+  /* ---------- Tiles ---------- */
+
+  const COVERS = ['i.scdn.co', 'upload.wikimedia.org', '*.mzstatic.com'];
+  const PAGES = ['1001albumsgenerator.com'];
+  const getJson = async u => {
+    const r = await fetch(u, { headers: { accept: 'application/json' } });
+    if (!r.ok) throw new Error(`${u}: HTTP ${r.status}`);
+    return r.json();
+  };
+  const slugify = s => String(s || '').normalize('NFKD').replace(/[\u0080-\uffff]/g, '').toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+
+  // A readable, stable id for each album's #album/<slug> link: the 1001 slug ("rumours", the end of its 1001
+  // page URL), with the artist added where two albums share one ("third-portishead").
+  function slugs(albums) {
+    const base = albums.map(a => slugify((a.url || '').split('/').pop() || a.title) || slugify(a.spotifyId));
+    const counts = new Map();
+    for (const b of base) counts.set(b, (counts.get(b) || 0) + 1);
+    const seen = new Set();
+    return albums.map((a, i) => {
+      let s = counts.get(base[i]) === 1 ? base[i] : `${base[i]}-${slugify(a.artist)}`.replace(/^-+|-+$/g, '');
+      if (seen.has(s)) s = slugify(a.spotifyId) || `${s}-${seen.size}`; // same title, same artist
+      seen.add(s);
+      return s;
+    });
+  }
+
+  function tile(a, slug) {
+    const year = Number.isInteger(a.year) ? String(a.year) : '';
+    const label = `${a.title} by ${a.artist}${year ? ` (${year})` : ''}`;
+    const images = (Array.isArray(a.covers) ? a.covers : [])
+      .filter(i => i && Number.isInteger(i.width) && safeUrl(i.url, COVERS))
+      .sort((x, y) => x.width - y.width);
+    let img;
+    if (images.length) {
+      // Default to the ~300px cover; srcset lets the browser drop to 64px or step up to 640px. sizes="auto" sizes
+      // the download to the tile's real width at the current zoom (Chromium); others fall back to 150px.
+      img = el('img', {
+        loading: 'lazy', decoding: 'async', width: 300, height: 300, alt: label, sizes: 'auto, 150px',
+        srcset: images.map(i => `${i.url} ${i.width}w`).join(', '),
+        src: (images.find(i => i.width >= 250) || images.at(-1)).url,
+      });
+    } else {
+      img = el('span', { className: 'missing' }, el('span', { textContent: a.title }), el('span', { textContent: a.artist }));
+    }
+    const li = el('li', {}, el('a', { href: safeUrl(a.url, PAGES) || '#', title: label }, img));
+    Object.assign(li.dataset, { spotify: /^[A-Za-z0-9]+$/.test(a.spotifyId || '') ? a.spotifyId : '', slug, artist: a.artist, name: a.title, year });
+    if (Number.isInteger(a.id)) li.dataset.id = a.id;
+    const w = safeUrl(a.wikipediaUrl, WIKI);
+    if (w) li.dataset.wiki = w; // the card's Wikipedia button uses it
+    if (Number.isFinite(a.durationMs) && a.durationMs > 0) li.dataset.duration = a.durationMs;
+    return li;
+  }
+
+  let albums;
+  try {
+    albums = location.protocol === 'file:' ? [] : await getJson('/api/albums');
+    if (!Array.isArray(albums)) throw new Error('/api/albums: not a list');
+    albums = albums.filter(a => a && typeof a.title === 'string' && typeof a.artist === 'string');
+  } catch (err) {
+    console.error('The albums could not be loaded.', err);
+    empty.textContent = "The albums couldn't be loaded just now.";
+    empty.hidden = false;
+    return;
+  }
+  const names = slugs(albums);
+  grid.append(...albums.map((a, i) => tile(a, names[i])));
+  const tiles = [...grid.children];
 
   /* ---------- Covers ---------- */
 
@@ -768,7 +836,7 @@
     if (filter.value !== 'all' && ratingsReady) applyVisibility(); else placeDivider();
   }
 
-  /* ---------- Loading ratings ---------- */
+  /* ---------- Ratings and signing in ---------- */
 
   function drawAccount(me) {
     const box = $('#account');
@@ -779,40 +847,24 @@
     box.hidden = !box.childElementCount;
   }
 
+  // The ratings came with the albums; /api/me says whether this visitor can rate.
   async function loadRatings() {
-    if (location.protocol === 'file:') { api = 'failed'; drawRating(); return; }
-    try {
-      const [albums, me] = await Promise.all(['/api/albums', '/api/me'].map(u =>
-        fetch(u, { headers: { accept: 'application/json' } }).then(r => {
-          if (!r.ok) throw new Error(`${u}: HTTP ${r.status}`);
-          return r.json();
-        })));
-      if (!Array.isArray(albums)) throw new Error('/api/albums: not a list');
-      canWrite = me?.canWrite === true;
-      drawAccount(me);
-      for (const a of albums) {
-        const li = a && bySpotify.get(a.spotifyId);
-        if (!li) continue;
-        if (Number.isInteger(a.id)) li.dataset.id = a.id;
-        const w = safeUrl(a.wikipediaUrl, WIKI);
-        if (w) li.dataset.wiki = w; // the card's Wikipedia button uses it
-        if (Number.isFinite(a.durationMs) && a.durationMs > 0) li.dataset.duration = a.durationMs;
-        setLocal(li, a);
-      }
-    } catch (err) {
-      console.warn('Ratings are unavailable; showing the grid without them.', err);
-      api = 'failed';
-      drawRating();
-      return;
-    }
+    for (const [i, a] of albums.entries()) setLocal(tiles[i], a);
     api = 'ok';
     ratingsReady = true;
     ensureSort('rating');
-    if (tiles.some(li => li.dataset.duration)) ensureSort('length');
     $('.filter').hidden = false;
     // A shared link may have asked for an order or filter that needed the ratings.
-    if (sort.value === 'rating' || sort.value === 'length') render();
+    if (sort.value === 'rating') render();
     else applyVisibility();
+    drawRating();
+    try {
+      const me = await getJson('/api/me');
+      canWrite = me?.canWrite === true;
+      drawAccount(me);
+    } catch (err) {
+      console.warn("Couldn't tell whether you're signed in.", err);
+    }
     drawRating();
   }
 

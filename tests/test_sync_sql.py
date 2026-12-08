@@ -1,4 +1,4 @@
-"""sync_sql.py: the SQL it writes, run against a database built from migrations/."""
+"""sync_sql.py, and the link and duration SQL: run against a database built from migrations/."""
 
 from __future__ import annotations
 
@@ -12,6 +12,8 @@ import pytest
 
 import sync_sql
 from conftest import MIGRATIONS, album, apply_migration, history_entry, run_sql, spotify_id
+from fetch_durations import durations_sql
+from fetch_links import links_sql
 from sync_sql import build, q
 
 
@@ -19,11 +21,9 @@ def sync(
     db: sqlite3.Connection,
     albums: list[dict[str, Any]],
     history: list[dict[str, Any]] | None = None,
-    links: dict[str, Any] | None = None,
-    durations: dict[str, Any] | None = None,
 ) -> sync_sql.Sync:
-    """Write both files for a snapshot and run them in order, each as one transaction, like the workflow."""
-    result = build(albums, history or [], links or {}, durations or {})
+    """Build both batches and run them in order, each as one transaction, as main() does."""
+    result = build(albums, history or [])
     run_sql(db, "\n".join(result.albums_sql))
     run_sql(db, "\n".join(result.ratings_sql))
     return result
@@ -215,11 +215,11 @@ def test_fresh_load(db: sqlite3.Connection) -> None:
 def test_second_run_changes_nothing(db: sqlite3.Connection) -> None:
     albums = [album(n) for n in range(20)]
     history = [history_entry(albums[0], 5)]
-    links = {spotify_id(1): {"wikipedia": "https://en.wikipedia.org/wiki/Album_1"}}
-    durations = {spotify_id(2): 2_400_000}
-    sync(db, albums, history, links, durations)
+    sync(db, albums, history)
+    run_sql(db, "\n".join(links_sql({spotify_id(1): "https://en.wikipedia.org/wiki/Album_1"})))
+    run_sql(db, "\n".join(durations_sql({spotify_id(2): 2_400_000})))
     before = dump(db)
-    sync(db, albums, history, links, durations)
+    sync(db, albums, history)
     assert dump(db) == before
 
 
@@ -260,7 +260,7 @@ def test_changed_spotify_id_rekeys_the_album_and_keeps_its_rating(db: sqlite3.Co
 
     new_sid = spotify_id(1, prefix="n")
     renamed = album(1, spotifyId=new_sid)  # same 1001 id, new Spotify id
-    sync(db, [renamed, album(2)], [history_entry(renamed, 4)], durations={new_sid: 2000})
+    sync(db, [renamed, album(2)], [history_entry(renamed, 4)])
 
     assert counts(db) == {"albums": 2, "album_lists": 2, "ratings": 1, "rating_imports": 1}
     assert album_id(db, new_sid) == original_id
@@ -269,7 +269,7 @@ def test_changed_spotify_id_rekeys_the_album_and_keeps_its_rating(db: sqlite3.Co
     assert on_list(db, new_sid) == old["id"]
     assert row(db, "SELECT wikipedia_url, duration_ms FROM albums WHERE id = ?", original_id) == (
         "https://en.wikipedia.org/wiki/X",
-        2000,
+        1000,
     )
 
 
@@ -344,31 +344,26 @@ def test_bad_rows_are_skipped_not_fatal(db: sqlite3.Connection) -> None:
     assert row(db, "SELECT title FROM albums WHERE spotify_id = ?", spotify_id(0))[0] == "Album 0"
 
 
-def test_too_few_albums_is_refused(tmp_path: Any) -> None:
-    data = tmp_path / "data"
-    data.mkdir()
-    (data / "albums-stats.json").write_text(json.dumps({"albums": [album(n) for n in range(999)]}))
-    (data / "project-cqkh42.json").write_text(json.dumps({"history": []}))
+def fake_d1(monkeypatch: Any, db: sqlite3.Connection, albums: list[Any], history: list[Any]) -> None:
+    """Point main() at canned 1001 downloads and the test database instead of the network and D1."""
+    downloads = {sync_sql.STATS_URL: {"albums": albums}, sync_sql.PROJECT_URL: {"history": history}}
+    monkeypatch.setattr(sync_sql, "download_json", downloads.__getitem__)
+    monkeypatch.setattr(sync_sql, "d1_write", lambda statements: run_sql(db, "\n".join(statements)))
+    monkeypatch.setattr(sync_sql, "d1_query", lambda sql: db.execute(sql).fetchall())
+
+
+def test_too_few_albums_is_refused(monkeypatch: Any, db: sqlite3.Connection) -> None:
+    fake_d1(monkeypatch, db, [album(n) for n in range(999)], [])
     with pytest.raises(SystemExit, match="Only 999 albums"):
-        sync_sql.main(data, tmp_path / "seed")
-    assert not (tmp_path / "seed").exists()
+        sync_sql.main()
+    assert counts(db)["albums"] == 0
 
 
-def test_main_writes_files_that_load(tmp_path: Any, db: sqlite3.Connection, capsys: Any) -> None:
-    data = tmp_path / "data"
-    data.mkdir()
+def test_main_loads_d1(monkeypatch: Any, db: sqlite3.Connection, capsys: Any) -> None:
     albums = [album(n) for n in range(1000)] + [album(1000, name=" ")]
-    (data / "albums-stats.json").write_text(json.dumps({"albums": albums}))
-    (data / "project-cqkh42.json").write_text(json.dumps({"history": [history_entry(albums[0], 3)]}))
-    (data / "album-links.json").write_text(
-        json.dumps({spotify_id(0): {"wikipedia": "https://en.wikipedia.org/wiki/A"}})
-    )
-    sync_sql.main(data, tmp_path / "seed")
+    fake_d1(monkeypatch, db, albums, [history_entry(albums[0], 3)])
+    sync_sql.main()
     assert "::warning::Skipped album #1000" in capsys.readouterr().out
-    for name in ("albums.sql", "ratings.sql"):
-        text = (tmp_path / "seed" / name).read_text()
-        assert all(";" not in line for line in text.splitlines() if line.startswith("--"))
-        run_sql(db, text)
     assert counts(db) == {"albums": 1000, "album_lists": 1000, "ratings": 1, "rating_imports": 1}
 
 
@@ -442,30 +437,31 @@ def test_rating_for_an_album_not_in_the_database_is_ignored(db: sqlite3.Connecti
         "https://en.wikipedia.org/wiki/Two words",
         "javascript:alert(1)",
         "",
-        None,
-        42,
     ],
 )
-def test_links_refuse_junk_and_never_clear_a_stored_link(db: sqlite3.Connection, junk: Any) -> None:
-    a, sid, good = album(1), spotify_id(1), "https://en.wikipedia.org/wiki/Rumours_(album)"
-    sync(db, [a], links={sid: {"wikipedia": good}})
-    assert sync_sql.links_sql({sid: {"wikipedia": junk}}) == ["-- 4. Wikipedia links."]
-    sync(db, [a], links={sid: {"wikipedia": junk}})
-    sync(db, [a], links={sid: {"checked": "2026-01-01"}})
-    sync(db, [a], links={})
+def test_links_refuse_junk(junk: str) -> None:
+    assert links_sql({spotify_id(1): junk}) == []
+
+
+def test_links_never_replace_a_stored_link(db: sqlite3.Connection) -> None:
+    sid, good = spotify_id(1), "https://en.wikipedia.org/wiki/Rumours_(album)"
+    sync(db, [album(1)])
+    run_sql(db, "\n".join(links_sql({sid: good})))
+    run_sql(db, "\n".join(links_sql({sid: "https://en.wikipedia.org/wiki/Other"})))
     assert row(db, "SELECT wikipedia_url FROM albums")[0] == good
 
 
 def test_link_with_an_apostrophe_is_stored(db: sqlite3.Connection) -> None:
     url = "https://en.wikipedia.org/wiki/Sgt._Pepper's_Lonely_Hearts_Club_Band"
-    sync(db, [album(1)], links={spotify_id(1): {"wikipedia": url}})
+    sync(db, [album(1)])
+    run_sql(db, "\n".join(links_sql({spotify_id(1): url})))
     assert row(db, "SELECT wikipedia_url FROM albums")[0] == url
 
 
-def test_durations_skip_checked_markers_and_never_clear(db: sqlite3.Connection) -> None:
-    sync(db, [album(1), album(2)], durations={spotify_id(1): 2_000_000, spotify_id(2): {"checked": "2026-12-01"}})
-    sync(db, [album(1), album(2)], durations={spotify_id(1): 0, spotify_id(2): True})
-    assert db.execute("SELECT duration_ms FROM albums ORDER BY id").fetchall() == [(2_000_000,), (None,)]
+def test_durations_skip_junk(db: sqlite3.Connection) -> None:
+    sync(db, [album(1), album(2), album(3)])
+    run_sql(db, "\n".join(durations_sql({spotify_id(1): 2_000_000, spotify_id(2): 0, spotify_id(3): True})))
+    assert db.execute("SELECT duration_ms FROM albums ORDER BY id").fetchall() == [(2_000_000,), (None,), (None,)]
 
 
 # --- The migration it relies on ------------------------------------------------------------------------------

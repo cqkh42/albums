@@ -3,9 +3,8 @@ node_modules/
 .wrangler/
 .dev.vars
 
-# Build output and generated SQL
+# Build output
 _site/
-seed/
 
 # Python
 __pycache__/

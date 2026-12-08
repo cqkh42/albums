@@ -1,20 +1,16 @@
-"""fetch_links.py: reading links off pages, remembering misses, and reading 1001 pages politely."""
+"""fetch_links.py: reading links off pages, Wikidata, and reading 1001 pages politely."""
 
 from __future__ import annotations
 
-import datetime as dt
-import json
 from typing import Any
 
 import pytest
 
 import fetch_links
 from _common import NotFound, OutOfTime, Stats
-from conftest import ROOT, album, spotify_id
+from conftest import album, spotify_id
 from fakes import Clock, Opener, http_error, ok
 from fetch_links import Blocked, Pacer, fetch_page, find, from_pages, wiki_link
-
-TODAY = dt.date(2026, 12, 7)
 
 PAGE_HTML = """<!DOCTYPE html><html><body>
 <a href="https://open.spotify.com/album/xyz">Spotify</a>
@@ -51,39 +47,14 @@ def test_wiki_link_on_a_real_shaped_page() -> None:
     assert wiki_link(PAGE_HTML) == "https://en.wikipedia.org/wiki/Sgt._Pepper's_Lonely_Hearts_Club_Band"
 
 
-# --- The links file --------------------------------------------------------------------------------------------
+# --- Found links ----------------------------------------------------------------------------------------------
 
 
-def test_normalize_drops_apple_music_and_junk() -> None:
-    raw = {
-        "a": {"appleMusic": "https://music.apple.com/album/1", "wikipedia": "https://en.wikipedia.org/wiki/A"},
-        "b": {"appleMusic": "https://music.apple.com/album/2"},
-        "c": {"checked": "2026-11-30"},
-        "d": {"checked": "yesterday"},
-        "e": {"wikipedia": "https://en.wikipedia.org/wiki/E\n", "checked": "2026-11-30"},
-        "f": "junk",
-    }
-    assert fetch_links.normalize(raw) == {
-        "a": {"wikipedia": "https://en.wikipedia.org/wiki/A"},
-        "c": {"checked": "2026-11-30"},
-        "e": {"checked": "2026-11-30"},
-    }
-
-
-def test_committed_links_file_is_already_normal() -> None:
-    links = json.loads((ROOT / "data" / "album-links.json").read_text())
-    assert fetch_links.normalize(links) == links
-
-
-def test_found_link_replaces_a_checked_marker_but_never_a_link() -> None:
-    links: fetch_links.Links = {"a": {"checked": "2026-01-01"}, "b": {"wikipedia": "https://en.wikipedia.org/wiki/B"}}
+def test_found_link_never_replaces_a_link() -> None:
+    links: fetch_links.Links = {"b": "https://en.wikipedia.org/wiki/B"}
     assert fetch_links.set_wikipedia(links, "a", "https://en.wikipedia.org/wiki/A")
     assert not fetch_links.set_wikipedia(links, "b", "https://en.wikipedia.org/wiki/Other")
-    fetch_links.mark_checked(links, "b", TODAY)
-    assert links == {
-        "a": {"wikipedia": "https://en.wikipedia.org/wiki/A"},
-        "b": {"wikipedia": "https://en.wikipedia.org/wiki/B"},
-    }
+    assert links == {"a": "https://en.wikipedia.org/wiki/A", "b": "https://en.wikipedia.org/wiki/B"}
 
 
 def test_from_history_takes_valid_links_only() -> None:
@@ -96,18 +67,14 @@ def test_from_history_takes_valid_links_only() -> None:
     ]
     links: fetch_links.Links = {}
     assert fetch_links.from_history(history, links) == 1
-    assert links == {"a": {"wikipedia": "https://en.wikipedia.org/wiki/A"}}
+    assert links == {"a": "https://en.wikipedia.org/wiki/A"}
 
 
-def test_pages_checked_lately_wait_eight_weeks() -> None:
-    albums = [album(n) for n in range(4)]
-    links: fetch_links.Links = {
-        spotify_id(0): {"wikipedia": "https://en.wikipedia.org/wiki/Zero"},
-        spotify_id(1): {"checked": (TODAY - dt.timedelta(weeks=3)).isoformat()},
-        spotify_id(2): {"checked": (TODAY - dt.timedelta(weeks=8)).isoformat()},
-    }
-    assert [a["spotifyId"] for a in fetch_links.missing(albums, links)] == [spotify_id(n) for n in (1, 2, 3)]
-    assert [a["spotifyId"] for a in fetch_links.page_todo(albums, links, TODAY)] == [spotify_id(2), spotify_id(3)]
+def test_every_album_without_a_link_gets_its_page_read() -> None:
+    albums = [album(n) for n in range(4)] + [album(4, globalReviewsUrl=None)]
+    links: fetch_links.Links = {spotify_id(0): "https://en.wikipedia.org/wiki/Zero"}
+    assert [a["spotifyId"] for a in fetch_links.missing(albums, links)] == [spotify_id(n) for n in (1, 2, 3, 4)]
+    assert sorted(a["spotifyId"] for a in fetch_links.page_todo(albums, links)) == [spotify_id(n) for n in (1, 2, 3)]
 
 
 # --- Wikidata --------------------------------------------------------------------------------------------------
@@ -125,7 +92,7 @@ def test_from_wikidata_stores_found_articles() -> None:
     )
     opener, stats, links = Opener([ok(body)]), Stats(), {}
     assert fetch_links.from_wikidata(albums, links, stats, opener=opener, sleep=Clock().sleep) == 1
-    assert links == {spotify_id(0): {"wikipedia": "https://en.wikipedia.org/wiki/Zero"}}
+    assert links == {spotify_id(0): "https://en.wikipedia.org/wiki/Zero"}
     assert spotify_id(2) in opener.requests[0].data.decode()
     assert stats == {"wikidata 200": 1}
 
@@ -203,30 +170,24 @@ def test_fetch_page_gives_up_on_a_page_after_three_tries() -> None:
 # --- from_pages -------------------------------------------------------------------------------------------------
 
 
-def test_from_pages_reads_marks_and_stops_when_blocked() -> None:
+def test_from_pages_reads_and_stops_when_blocked() -> None:
     albums = [album(n) for n in range(5)]
     opener = Opener([ok(PAGE_HTML), ok("<p>no link</p>"), http_error(404), http_error(403)])
     links: fetch_links.Links = {}
     saves: list[dict] = []
     clock = Clock()
-    read_, found = from_pages(
-        albums, links, Stats(), TODAY, lambda x: saves.append(dict(x)), opener=opener, **clock.options()
-    )
+    read_, found = from_pages(albums, links, Stats(), lambda x: saves.append(dict(x)), opener=opener, **clock.options())
     assert (read_, found) == (2, 1)
-    assert links == {
-        spotify_id(0): {"wikipedia": "https://en.wikipedia.org/wiki/Sgt._Pepper's_Lonely_Hearts_Club_Band"},
-        spotify_id(1): {"checked": "2026-12-07"},
-        spotify_id(2): {"checked": "2026-12-07"},
-    }
+    assert links == {spotify_id(0): "https://en.wikipedia.org/wiki/Sgt._Pepper's_Lonely_Hearts_Club_Band"}
     assert len(opener.requests) == 4  # album 4 is never asked for
     assert clock.sleeps == [fetch_links.PAGE_DELAY] * 3
 
 
-def test_from_pages_leaves_unreadable_pages_unmarked() -> None:
+def test_from_pages_skips_unreadable_pages() -> None:
     links: fetch_links.Links = {}
     clock = Clock()
     opener = Opener([ConnectionResetError()] * 3)
-    assert from_pages([album(0)], links, Stats(), TODAY, lambda _: None, opener=opener, **clock.options()) == (0, 0)
+    assert from_pages([album(0)], links, Stats(), lambda _: None, opener=opener, **clock.options()) == (0, 0)
     assert links == {}
 
 
@@ -237,7 +198,6 @@ def test_from_pages_stops_when_the_budget_is_spent() -> None:
         [album(n) for n in range(10)],
         {},
         Stats(),
-        TODAY,
         lambda _: None,
         budget=fetch_links.PAGE_DELAY * 2.5,
         opener=opener,

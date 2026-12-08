@@ -1,4 +1,4 @@
-"""Pieces shared by the sync scripts: data paths, JSON files, HTTP with retries, and response counts.
+"""Pieces shared by the sync scripts: D1 access through wrangler, SQL quoting, HTTP with retries, response counts.
 
 Standard library only: the weekly workflow runs these scripts on the runner's own python3.
 """
@@ -10,6 +10,7 @@ import datetime as dt
 import email.utils
 import http.client
 import json
+import math
 import os
 import pathlib
 import re
@@ -18,23 +19,23 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from typing import Any
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-DATA = ROOT / "data"
-SEED = ROOT / "seed"
-STATS_FILE = "albums-stats.json"
-PROJECT_FILE = "project-cqkh42.json"
-LINKS_FILE = "album-links.json"
-DURATIONS_FILE = "album-durations.json"
+
+STATS_URL = "https://1001albumsgenerator.com/api/v1/albums/stats"
+PROJECT_URL = "https://1001albumsgenerator.com/api/v1/projects/cqkh42"
+LIST = "1001albums"
+USER_AGENT = "albums-sync/1.0 (weekly GitHub Actions job; https://github.com/cqkh42/albums)"
 
 # A Wikipedia article URL, in the shape the albums.wikipedia_url CHECK allows.
 WIKI_URL = re.compile(r"https://[a-z-]+\.wikipedia\.org/wiki/\S+")
 
-# How long a lookup that found nothing is remembered before the album is tried again.
-RECHECK_AFTER = dt.timedelta(weeks=8)
-CHECKED = "checked"  # key of the "looked, found nothing" date in album-links.json and album-durations.json
+# The databases, as `wrangler d1 execute` arguments: the live one, and albums-preview for pull request previews.
+PROD = ("albums",)
+PREVIEW = ("PREVIEW_DB", "--config", "wrangler.preview-migrations.jsonc")
+WRANGLER_TIMEOUT = 600
 
 
 class Stats(collections.Counter[str]):
@@ -44,97 +45,78 @@ class Stats(collections.Counter[str]):
         return ", ".join(f"{k}: {v}" for k, v in self.most_common()) or "none"
 
 
-# --- JSON files -------------------------------------------------------------------------------------------
+# --- SQL values ---------------------------------------------------------------------------------------------
+
+# C0 control characters and DEL, apart from tab, newline and carriage return: never wanted in a title,
+# and NUL cuts a string short in some SQLite tooling.
+CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
 
-def load_json[T](path: pathlib.Path, default: T | None = None) -> Any | T:
-    """The parsed JSON at path, or default if the file doesn't exist."""
-    if not path.exists():
-        return default
-    return json.loads(path.read_text(encoding="utf-8"))
+def clean_text(s: str) -> str:
+    return CONTROL_CHARS.sub("", s)
 
 
-def atomic_write_text(path: pathlib.Path, text: str) -> None:
-    """Write text to path so a reader (or a killed run) sees the old file or the new one, never half of one."""
-    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+def q(v: object) -> str:
+    """Quote a value as an SQL literal. Lists and dicts become JSON text. Refuses NaN and infinities."""
+    if v is None:
+        return "NULL"
+    if isinstance(v, bool):
+        return "1" if v else "0"
+    if isinstance(v, int):
+        return str(v)
+    if isinstance(v, float):
+        if not math.isfinite(v):
+            raise ValueError(f"{v!r} has no SQL literal")
+        return repr(v)
+    if not isinstance(v, str):
+        v = json.dumps(v, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
+    return "'" + clean_text(v).replace("'", "''") + "'"
+
+
+# --- D1 -----------------------------------------------------------------------------------------------------
+
+
+def local() -> bool:
+    """D1_LOCAL=1 points the scripts at wrangler's local database (for `npm run dev`) instead of the remote ones."""
+    return os.environ.get("D1_LOCAL") == "1"
+
+
+def wrangler(db: tuple[str, ...], *args: str, capture: bool = False) -> str:
+    """Run `wrangler d1 execute`. Remotely it needs CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID."""
+    name, *config = db
+    where = "--local" if local() else "--remote"
+    cmd = ["npx", "--no-install", "wrangler", "d1", "execute", name, where, "--yes", *config, *args]
+    done = subprocess.run(
+        cmd, cwd=ROOT, check=True, text=True, timeout=WRANGLER_TIMEOUT, stdout=subprocess.PIPE if capture else None
+    )
+    return done.stdout or ""
+
+
+def d1_query(sql: str, db: tuple[str, ...] = PROD) -> list[dict[str, Any]]:
+    """The rows a read-only query returns."""
+    out = json.loads(wrangler(db, "--json", "--command", sql, capture=True))
+    return [row for result in out for row in result.get("results") or []]
+
+
+def d1_run(statements: list[str], db: tuple[str, ...] = PROD) -> None:
+    """Run statements as one file, which D1 runs as one transaction: one failing statement undoes them all."""
+    if not statements:
+        return
+    with tempfile.TemporaryDirectory() as tmp:
+        path = pathlib.Path(tmp) / "sync.sql"
+        path.write_text("\n".join(statements) + "\n", encoding="utf-8")
+        wrangler(db, "--file", str(path))
+
+
+def d1_write(statements: list[str]) -> None:
+    """Run statements on the live database, then on the preview one. A preview failure only warns."""
+    d1_run(statements, PROD)
+    if local():
+        return
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write(text)
-            f.flush()
-            os.fsync(f.fileno())
-        os.chmod(tmp, 0o644)  # mkstemp makes the file 0600
-        os.replace(tmp, path)
-    except BaseException:
-        pathlib.Path(tmp).unlink(missing_ok=True)
-        raise
-
-
-def atomic_write_json(path: pathlib.Path, data: Any) -> None:
-    """Write data as stable, diff-friendly JSON (sorted keys, one space indent), atomically."""
-    atomic_write_text(path, json.dumps(data, indent=1, ensure_ascii=False, sort_keys=True) + "\n")
-
-
-# --- Remembering lookups that found nothing ------------------------------------------------------------------
-
-
-def checked_on(entry: object) -> dt.date | None:
-    """The date in an entry's "checked" marker, or None if it has none (or an unreadable one)."""
-    if not isinstance(entry, Mapping):
-        return None
-    try:
-        return dt.date.fromisoformat(entry.get(CHECKED) or "")
-    except (TypeError, ValueError):
-        return None
-
-
-def recently_checked(entry: object, today: dt.date) -> bool:
-    """Whether a lookup found nothing for this entry less than RECHECK_AFTER ago."""
-    when = checked_on(entry)
-    return when is not None and today - when < RECHECK_AFTER
-
-
-# --- Spotify id changes ------------------------------------------------------------------------------------
-
-
-def renamed_spotify_ids(old_albums: list[dict[str, Any]], new_albums: list[dict[str, Any]]) -> dict[str, str]:
-    """{old Spotify id: new Spotify id} for albums whose 1001 id stayed while their Spotify id changed."""
-    before = {a.get("id"): a.get("spotifyId") for a in old_albums if a.get("id") and a.get("spotifyId")}
-    return {
-        before[a["id"]]: a["spotifyId"]
-        for a in new_albums
-        if a.get("id") in before and a.get("spotifyId") and before[a["id"]] != a["spotifyId"]
-    }
-
-
-def follow_renames[T](entries: dict[str, T], renames: Mapping[str, str]) -> int:
-    """Move each entry to its album's new Spotify id, unless the new id already has one. Returns how many moved."""
-    moved = 0
-    for old, new in renames.items():
-        if old in entries and new not in entries:
-            entries[new] = entries.pop(old)
-            moved += 1
-    return moved
-
-
-def committed_albums(path: pathlib.Path) -> list[dict[str, Any]]:
-    """The albums in the last committed version of a stats snapshot, or [] if git can't say.
-
-    The weekly workflow downloads a fresh snapshot over the committed one, so the committed one is last
-    week's: comparing the two shows which albums' Spotify ids changed.
-    """
-    try:
-        rel = path.resolve().relative_to(ROOT)
-        out = subprocess.run(
-            ["git", "show", f"HEAD:{rel.as_posix()}"],
-            cwd=ROOT,
-            capture_output=True,
-            check=True,
-            timeout=60,
-        ).stdout
-        albums = json.loads(out)["albums"]
-    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
-        return []
-    return albums if isinstance(albums, list) else []
+        d1_run(statements, PREVIEW)
+    except (OSError, subprocess.SubprocessError) as e:
+        print(f"::warning::Preview database not updated: {e}", flush=True)
 
 
 # --- HTTP ---------------------------------------------------------------------------------------------------
@@ -239,3 +221,20 @@ def fetch[T](
             print(f"  {label}: waiting {wait:.0f}s before trying again", flush=True)
             sleep(wait)
     return None
+
+
+def download_json(url: str, stats: Stats | None = None) -> Any:
+    """GET a JSON document (the 1001 API), with a few retries. Raises RuntimeError if it can't be had."""
+    body = fetch(
+        lambda: urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/json"}),
+        stats=stats if stats is not None else Stats(),
+        label="1001 API",
+        parse=json.loads,
+        attempts=3,
+        backoff=lambda attempt: 10.0 * (attempt + 1),
+        max_wait=120,
+        timeout=60,
+    )
+    if body is None:
+        raise RuntimeError(f"Couldn't download {url}")
+    return body

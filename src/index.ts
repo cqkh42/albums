@@ -46,7 +46,7 @@ const albumExists = async (db: DrizzleD1Database, albumId: number) =>
 
 /** Read-only and public: anyone can see the albums and ratings. */
 const api = new Hono<AppEnv>()
-  /** Every album on a list (default 1001albums), with its rating if there is one. */
+  /** Every album on a list (default 1001albums), with its covers, links, running time and rating: the page draws its tiles from it. */
   .get('/albums', zValidator('query', listQuery, invalid), async (c) => {
     const slug = c.req.valid('query').list ?? DEFAULT_LIST;
     const key = albumsCacheKey(c.req.url, slug);
@@ -63,6 +63,8 @@ const api = new Hono<AppEnv>()
         title: albums.title,
         artist: albums.artist,
         year: albums.year,
+        covers: albums.covers,
+        url: albumLists.url,
         wikipediaUrl: albums.wikipediaUrl,
         durationMs: albums.durationMs,
         rating: ratings.rating,

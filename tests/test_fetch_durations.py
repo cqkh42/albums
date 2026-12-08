@@ -2,19 +2,15 @@
 
 from __future__ import annotations
 
-import datetime as dt
-import json
 from typing import Any
 
 import pytest
 
 import fetch_durations
 from _common import NotFound, Stats
-from conftest import ROOT, album, spotify_id
 from fakes import Clock, Opener, http_error, ok
 from fetch_durations import Client, Stop, album_duration, collect
 
-TODAY = dt.date(2026, 12, 7)
 TOKEN = {"access_token": "t1", "expires_in": 3600}
 
 
@@ -45,29 +41,6 @@ def test_album_duration_vanished_page_is_none_not_not_found() -> None:
 def test_album_without_track_lengths_is_not_found() -> None:
     with pytest.raises(NotFound):
         album_duration({"tracks": {"items": [{"name": "x"}, "junk"], "next": None}}, {}.get)
-
-
-# --- The durations file -------------------------------------------------------------------------------------------
-
-
-def test_normalize_and_todo() -> None:
-    raw = {
-        spotify_id(0): 1000,
-        spotify_id(1): {"checked": (TODAY - dt.timedelta(weeks=1)).isoformat()},
-        spotify_id(2): {"checked": (TODAY - dt.timedelta(weeks=9)).isoformat()},
-        spotify_id(3): 0,
-        spotify_id(4): True,
-        spotify_id(5): "3:45",
-    }
-    durations = fetch_durations.normalize(raw)
-    assert durations == {spotify_id(0): 1000, spotify_id(1): raw[spotify_id(1)], spotify_id(2): raw[spotify_id(2)]}
-    albums = [album(n) for n in range(7)]
-    assert fetch_durations.todo(albums, durations, TODAY) == [spotify_id(n) for n in (2, 3, 4, 5, 6)]
-
-
-def test_committed_durations_file_is_already_normal() -> None:
-    durations = json.loads((ROOT / "data" / "album-durations.json").read_text())
-    assert fetch_durations.normalize(durations) == durations
 
 
 # --- The client --------------------------------------------------------------------------------------------------
@@ -150,8 +123,8 @@ def test_collect_records_found_and_not_found() -> None:
 
     durations: fetch_durations.Durations = {}
     saves: list[dict] = []
-    assert collect(["a", "b", "gone"], durations, lookup, lambda d: saves.append(dict(d)), TODAY) == (1, 1, 1)
-    assert durations == {"a": 1000, "gone": {"checked": "2026-12-07"}}
+    assert collect(["a", "b", "gone"], durations, lookup, lambda d: saves.append(dict(d))) == (1, 1, 1)
+    assert durations == {"a": 1000}
     assert saves[-1] == durations
 
 
@@ -163,7 +136,7 @@ def test_collect_saves_progress_when_stopped() -> None:
 
     durations: fetch_durations.Durations = {}
     saves: list[dict] = []
-    assert collect(["a", "b", "c"], durations, lookup, lambda d: saves.append(dict(d)), TODAY) == (1, 0, 0)
+    assert collect(["a", "b", "c"], durations, lookup, lambda d: saves.append(dict(d))) == (1, 0, 0)
     assert saves == [{"a": 1000}]
 
 
@@ -175,12 +148,12 @@ def test_collect_saves_progress_on_any_exception() -> None:
 
     saves: list[dict] = []
     with pytest.raises(RuntimeError):
-        collect(["a", "b"], {}, lookup, lambda d: saves.append(dict(d)), TODAY)
+        collect(["a", "b"], {}, lookup, lambda d: saves.append(dict(d)))
     assert saves == [{"a": 1000}]
 
 
 def test_collect_saves_every_hundred(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(fetch_durations, "SAVE_EVERY", 2)
     saves: list[int] = []
-    collect(["a", "b", "c", "d", "e"], {}, lambda _: 1, lambda d: saves.append(len(d)), TODAY)
+    collect(["a", "b", "c", "d", "e"], {}, lambda _: 1, lambda d: saves.append(len(d)))
     assert saves == [2, 4, 5]
