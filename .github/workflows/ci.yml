@@ -1,6 +1,6 @@
 name: CI
 
-# Checks every pull request and push to main: types, schema/migration drift, Worker tests, and that the Worker bundles;
+# Checks every pull request and push to main: types, schema/migration drift, Worker tests, and that the page builds and the Worker bundles;
 # and for the Python sync scripts, lint, formatting and tests.
 on:
   pull_request:
@@ -26,9 +26,9 @@ jobs:
       - name: Migrations match src/schema.ts
         run: npx drizzle-kit check
       - run: npm test
-      - name: The grid builds and the Worker bundles
+      - name: The page builds and the Worker bundles
         run: |
-          python3 scripts/build.py
+          npm run build
           npx wrangler deploy --dry-run --outdir /tmp/worker-bundle
 
   python:

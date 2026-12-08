@@ -4,7 +4,12 @@ A grid of every album cover in the [1001 Albums Generator](https://1001albumsgen
 
 ## Layout
 
-- `site/`: the page. `scripts/build.py` renders `index.template.html` into `_site/index.html`, copies `app.css`, `app.js` and the icons (`favicon.png`, `apple-touch-icon.png`) into `_site/assets/` under content-hashed names, and writes `_site/_headers` (the CSP, `nosniff`, and caching). `app.js` draws the tiles from `/api/albums`, so the page needs no rebuild when the albums change.
+- `site/`: the page, built by [Astro](https://astro.build) into `_site/` (`npm run build`), styled with [Tailwind](https://tailwindcss.com).
+  - `pages/index.astro` and `components/Bar.astro`: the page shell and the bar of controls.
+  - `client/main.ts`: draws the tiles from `/api/albums`, so the page needs no rebuild when the albums change; sorting, search, zoom, keyboard moves and the URL.
+  - `client/Card.tsx`: the album card, a [Preact](https://preactjs.com) component; `client/ratings.ts` holds the ratings and saves changes.
+  - `styles/global.css`: colours and fonts (Tailwind's `@theme`), and the few styles utilities can't express.
+  - `public/_headers`: the CSP, `nosniff`, and caching. The CSP allows no inline script or style, so the page uses no Astro islands: `main.ts` mounts the card itself.
 - `src/`: the Worker. [Hono](https://hono.dev) serves `/api/*` and `/login`; everything else is the static grid.
   - `schema.ts`: the D1 tables, defined with [Drizzle](https://orm.drizzle.team). The single source of truth for the database.
   - `validation.ts`: request validation with Zod.
@@ -77,10 +82,10 @@ npm install
 echo "ALLOW_UNAUTHENTICATED_WRITES=true" > .dev.vars
 npm run db:migrate:local
 D1_LOCAL=1 python3 scripts/sync_sql.py   # fills the local database from the 1001 API
-python3 scripts/build.py && npm run dev
+npm run build && npm run dev
 npm test           # Worker tests
 npm run typecheck
-npm run lint       # Biome, for src/, test/ and site/app.js
+npm run lint       # Biome, for src/, test/ and site/client/
 pip install ruff==0.16.9 pytest==9.1.1
 pytest && ruff check && ruff format --check   # sync script tests and lint
 ```
