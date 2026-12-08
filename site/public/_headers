@@ -1,0 +1,16 @@
+# Cloudflare's headers for the static files. Rules that match the same path add up (a header set by two
+# rules is joined with a comma), so each Cache-Control comes from exactly one rule. The CSP's cover hosts
+# must match COVERS in site/client/main.ts ("*.mzstatic.com" doesn't cover mzstatic.com itself).
+/*
+  Content-Security-Policy: default-src 'self'; img-src 'self' https://i.scdn.co https://upload.wikimedia.org https://*.mzstatic.com https://mzstatic.com; script-src 'self'; style-src 'self'; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+
+/
+  Cache-Control: public, max-age=0, must-revalidate
+/index.html
+  Cache-Control: public, max-age=0, must-revalidate
+
+# Astro names these by their content, so a change gets a new name.
+/_astro/*
+  Cache-Control: public, max-age=31536000, immutable

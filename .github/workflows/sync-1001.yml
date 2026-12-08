@@ -1,14 +1,13 @@
 name: Sync 1001 Albums into D1
 
-# Weekly: pull the 1001 album pool and Jack's 1001 project, then
-#   - apply any pending D1 migrations,
-#   - upsert albums and their 1001 stats (new albums, changed details, albums leaving the pool),
+# Weekly: apply any pending D1 migrations, then, straight against D1 (no files kept in the repo):
+#   - upsert albums and their 1001 stats from the 1001 API (new albums, changed details, albums leaving the pool),
 #   - copy in each 1001 rating once, for albums not rated on the site (a site rating always wins, and a
 #     rating cleared on the site stays cleared),
-#   - store Wikipedia links, for albums still missing one,
-#   - store album running times from Spotify, for albums still missing one,
-#   - do the same for albums-preview, the database pull request previews use,
-#   - commit the refreshed snapshots to main, so Workers Builds redeploys the grid with any new albums.
+#   - look up Wikipedia links for every album still missing one,
+#   - look up running times from Spotify for every album still missing one.
+# Every write goes to albums and then to albums-preview, the database pull request previews use. The page draws
+# its tiles from /api/albums, so new albums show without a redeploy.
 # A push to main that adds a migration only applies migrations.
 #
 # Needs the repository secret CLOUDFLARE_API_TOKEN (an API token with Account > D1 > Edit)
@@ -23,7 +22,7 @@ on:
     paths: ["migrations/**"]
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: d1-albums
@@ -46,7 +45,6 @@ jobs:
 
       - run: npm ci
 
-      # The Cloudflare token is given only to the wrangler steps, not to npm install scripts or the scrapers.
       - name: Apply D1 migrations
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -55,18 +53,21 @@ jobs:
           npx wrangler d1 migrations apply albums --remote
           npx wrangler d1 migrations apply PREVIEW_DB --remote --config wrangler.preview-migrations.jsonc
 
-      - name: Download from the 1001 API
+      - name: Sync albums and ratings
         if: github.event_name != 'push'
-        run: |
-          curl -fsS --retry 3 https://1001albumsgenerator.com/api/v1/albums/stats -o data/albums-stats.json
-          curl -fsS --retry 3 https://1001albumsgenerator.com/api/v1/projects/cqkh42 -o data/project-cqkh42.json
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID || secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: python3 scripts/sync_sql.py
 
-      # Finds each album's Wikipedia link (Wikidata, then its 1001 page), for every album
-      # still without a Wikipedia link (Wikidata in bulk first, then up to 20 min of slow page reads).
+      # Wikidata in bulk first, then up to 20 min of slow 1001 page reads, for every album without a link.
       - name: Look up album links
         if: github.event_name != 'push'
         timeout-minutes: 30
         continue-on-error: true # missing links are retried next run; never block the sync
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID || secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: python3 scripts/fetch_links.py
 
       # Sums each album's track lengths from the Spotify Web API, for albums without a duration.
@@ -77,44 +78,8 @@ jobs:
         timeout-minutes: 30
         continue-on-error: true
         env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID || secrets.CLOUDFLARE_ACCOUNT_ID }}
           SPOTIFY_CLIENT_ID: ${{ secrets.SPOTIFY_CLIENT_ID || vars.SPOTIFY_CLIENT_ID }}
           SPOTIFY_CLIENT_SECRET: ${{ secrets.SPOTIFY_CLIENT_SECRET }}
         run: python3 scripts/fetch_durations.py
-
-      - name: Write sync SQL
-        if: github.event_name != 'push'
-        run: python3 scripts/sync_sql.py
-
-      - name: Sync albums and ratings into D1
-        if: github.event_name != 'push'
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID || secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: |
-          npx wrangler d1 execute albums --remote --yes --file seed/albums.sql
-          npx wrangler d1 execute albums --remote --yes --file seed/ratings.sql
-          npx wrangler d1 execute albums --remote --yes --command \
-            "SELECT (SELECT count(*) FROM albums) AS albums, (SELECT count(*) FROM album_lists) AS on_lists, (SELECT count(*) FROM ratings) AS ratings, (SELECT count(wikipedia_url) FROM albums) AS wikipedia, (SELECT count(duration_ms) FROM albums) AS durations"
-
-      # Previews get the same albums, with the 1001 ratings standing in for the site's.
-      - name: Sync albums and ratings into the preview database
-        if: github.event_name != 'push'
-        continue-on-error: true # previews only; never block the production sync
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID || secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: |
-          npx wrangler d1 execute PREVIEW_DB --remote --yes --config wrangler.preview-migrations.jsonc --file seed/albums.sql
-          npx wrangler d1 execute PREVIEW_DB --remote --yes --config wrangler.preview-migrations.jsonc --file seed/ratings.sql
-
-      - name: Commit refreshed snapshots
-        if: github.event_name != 'push'
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data
-          if git diff --cached --quiet; then echo "No changes"; exit 0; fi
-          git commit -m "Refresh 1001 Albums snapshots"
-          # The run can take an hour; if main moved meanwhile, replay the snapshot commit on top of it.
-          git pull --rebase origin main
-          git push

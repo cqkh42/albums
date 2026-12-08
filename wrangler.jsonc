@@ -13,7 +13,7 @@
 		"run_worker_first": ["/api/*", "/login"]
 	},
 	"build": {
-		"command": "python3 scripts/build.py"
+		"command": "npm run build"
 	},
 	"d1_databases": [
 		{

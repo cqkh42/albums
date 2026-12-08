@@ -3,9 +3,8 @@ node_modules/
 .wrangler/
 .dev.vars
 
-# Build output and generated SQL
+# Build output
 _site/
-seed/
 
 # Python
 __pycache__/
@@ -16,3 +15,6 @@ __pycache__/
 .env
 .DS_Store
 .ipynb_checkpoints/
+
+# Astro
+.astro/

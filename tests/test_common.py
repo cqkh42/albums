@@ -1,11 +1,11 @@
-"""_common.py: JSON files, Retry-After, lookups to remember, Spotify id changes, and fetch() retries."""
+"""_common.py: D1 through wrangler, Retry-After, and fetch() retries."""
 
 from __future__ import annotations
 
 import datetime as dt
 import json
-import os
 import pathlib
+import subprocess
 import urllib.request
 from typing import Any
 
@@ -17,49 +17,56 @@ from _common import (
     OutOfTime,
     Stats,
     WaitTooLong,
-    atomic_write_json,
     fetch,
-    follow_renames,
-    load_json,
     parse_retry_after,
-    recently_checked,
-    renamed_spotify_ids,
 )
 from fakes import Clock, Opener, http_error, ok
 
 NOW = dt.datetime(2026, 12, 7, 12, 0, 0, tzinfo=dt.UTC)
 
 
-# --- JSON files ---------------------------------------------------------------------------------------------
+# --- D1 --------------------------------------------------------------------------------------------------------
 
 
-def test_atomic_write_json_writes_sorted_utf8(tmp_path: pathlib.Path) -> None:
-    path = tmp_path / "x.json"
-    atomic_write_json(path, {"b": {"z": 1, "a": "Björk"}, "a": 2})
-    assert path.read_text(encoding="utf-8") == '{\n "a": 2,\n "b": {\n  "a": "Björk",\n  "z": 1\n }\n}\n'
-    assert load_json(path) == {"a": 2, "b": {"z": 1, "a": "Björk"}}
-    assert [p.name for p in tmp_path.iterdir()] == ["x.json"]
+def test_d1_query_flattens_wranglers_json(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[tuple[Any, ...]] = []
+
+    def fake(db: tuple[str, ...], *args: str, capture: bool = False) -> str:
+        calls.append((db, args, capture))
+        return json.dumps([{"results": [{"a": 1}, {"a": 2}], "success": True}, {"results": [{"a": 3}]}])
+
+    monkeypatch.setattr(_common, "wrangler", fake)
+    assert _common.d1_query("SELECT a") == [{"a": 1}, {"a": 2}, {"a": 3}]
+    assert calls == [(_common.PROD, ("--json", "--command", "SELECT a"), True)]
 
 
-def test_atomic_write_json_keeps_the_old_file_if_writing_fails(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+def test_d1_write_runs_on_both_databases_and_only_warns_for_preview(
+    monkeypatch: pytest.MonkeyPatch, capsys: Any
 ) -> None:
-    path = tmp_path / "x.json"
-    path.write_text('{"old": true}\n')
+    ran: list[tuple[str, ...]] = []
 
-    def fail(*_: Any) -> None:
-        raise OSError("disk full")
+    def fake(db: tuple[str, ...], *args: str, capture: bool = False) -> str:
+        ran.append(db)
+        assert pathlib.Path(args[-1]).read_text() == "SELECT 1;\nSELECT 2;\n"
+        if db == _common.PREVIEW:
+            raise subprocess.CalledProcessError(1, "wrangler")
+        return ""
 
-    monkeypatch.setattr(os, "replace", fail)
-    with pytest.raises(OSError, match="disk full"):
-        atomic_write_json(path, {"new": True})
-    assert path.read_text() == '{"old": true}\n'
-    assert [p.name for p in tmp_path.iterdir()] == ["x.json"]  # no temp file left behind
+    monkeypatch.setattr(_common, "wrangler", fake)
+    monkeypatch.delenv("D1_LOCAL", raising=False)
+    _common.d1_write(["SELECT 1;", "SELECT 2;"])
+    assert ran == [_common.PROD, _common.PREVIEW]
+    assert "::warning::Preview database not updated" in capsys.readouterr().out
+    _common.d1_write([])  # nothing to run
+    assert len(ran) == 2
 
 
-def test_load_json_default_when_missing(tmp_path: pathlib.Path) -> None:
-    assert load_json(tmp_path / "nope.json", {}) == {}
-    assert load_json(tmp_path / "nope.json") is None
+def test_d1_write_locally_skips_preview(monkeypatch: pytest.MonkeyPatch) -> None:
+    ran: list[tuple[str, ...]] = []
+    monkeypatch.setattr(_common, "wrangler", lambda db, *args, capture=False: ran.append(db) or "")
+    monkeypatch.setenv("D1_LOCAL", "1")
+    _common.d1_write(["SELECT 1;"])
+    assert ran == [_common.PROD]
 
 
 # --- Retry-After ----------------------------------------------------------------------------------------------
@@ -84,49 +91,6 @@ def test_load_json_default_when_missing(tmp_path: pathlib.Path) -> None:
 )
 def test_parse_retry_after(header: str | None, seconds: float | None) -> None:
     assert parse_retry_after(header, now=NOW) == seconds
-
-
-# --- Lookups that found nothing ----------------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize(
-    ("entry", "expected"),
-    [
-        ({"checked": "2026-12-01"}, True),
-        ({"checked": "2026-10-13"}, True),  # 8 weeks less a day
-        ({"checked": "2026-10-12"}, False),  # 8 weeks ago: due again
-        ({"checked": "not a date"}, False),
-        ({"checked": None}, False),
-        ({"wikipedia": "https://en.wikipedia.org/wiki/X"}, False),
-        ({}, False),
-        (None, False),
-        (1234, False),
-    ],
-)
-def test_recently_checked(entry: object, expected: bool) -> None:
-    assert recently_checked(entry, dt.date(2026, 12, 7)) is expected
-
-
-# --- Spotify id changes -----------------------------------------------------------------------------------------
-
-
-def test_renamed_spotify_ids_and_follow_renames() -> None:
-    old = [{"id": "A", "spotifyId": "A"}, {"id": "B", "spotifyId": "B"}, {"id": "C", "spotifyId": "C"}]
-    new = [
-        {"id": "A", "spotifyId": "A2"},
-        {"id": "B", "spotifyId": "B"},
-        {"id": "D", "spotifyId": "D"},
-        {"id": "C", "spotifyId": "C2"},
-    ]
-    renames = renamed_spotify_ids(old, new)
-    assert renames == {"A": "A2", "C": "C2"}
-    entries = {"A": 1, "B": 2, "C": 3, "C2": 4}
-    assert follow_renames(entries, renames) == 1
-    assert entries == {"A2": 1, "B": 2, "C": 3, "C2": 4}  # C2 already had an entry: C's stays where it was
-
-
-def test_committed_albums_outside_the_repo_is_empty(tmp_path: pathlib.Path) -> None:
-    assert _common.committed_albums(tmp_path / "albums-stats.json") == []
 
 
 # --- fetch() -------------------------------------------------------------------------------------------------------

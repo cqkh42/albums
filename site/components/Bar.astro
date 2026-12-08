@@ -1,0 +1,53 @@
+---
+// The sticky bar: sort, order, the Show filter (once ratings load), search, cover size, sign-in,
+// and the tab that folds it all away.
+const field = 'flex min-w-0 flex-col gap-1.5';
+const label = 'text-[10.5px] font-semibold uppercase tracking-[.12em] text-muted';
+const chevron = 'pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-muted';
+const blur = 'backdrop-blur-[18px] backdrop-saturate-[1.6]';
+const picture = '<rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="9" cy="10" r="1.8"/><path d="M3 18l5.5-5.5 4 4 3-3L21 19"/>';
+---
+<header class:list={['sticky top-0 z-[2] flex flex-wrap items-end gap-x-5 gap-y-3 border-b border-line bg-bar px-5 pt-3.5 pb-4 transition-shadow duration-[250ms] ease-out max-[600px]:gap-2.5 max-[600px]:px-3 max-[600px]:pt-2.5 max-[600px]:pb-3', blur]}>
+  <label class:list={[field, 'flex-[1_1_200px]']}><span class={label}>Sort by</span>
+    <span class="select relative">
+      <select id="sort" class="surface">
+        <option value="random">Random</option>
+        <option value="artist">Artist</option>
+        <option value="name">Album</option>
+        <option value="year">Release year</option>
+      </select>
+      <svg class={chevron} width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </span>
+  </label>
+  <div class:list={[field, 'flex-none']}><span class={label}>Order</span>
+    <div class="segmented surface flex gap-0.5 p-[3px]" id="order" role="group" aria-label="Order"></div>
+  </div>
+  <label class:list={[field, 'filter flex-[1_1_160px]']} hidden><span class={label}>Show</span>
+    <span class="select relative">
+      <select id="filter" class="surface">
+        <option value="all">All albums</option>
+        <option value="rated">Rated</option>
+        <option value="unrated">Not rated</option>
+        <option value="favourite">Favourites</option>
+      </select>
+      <svg class={chevron} width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </span>
+  </label>
+  <label class:list={[field, 'flex-[1_1_180px]']}><span class={label}>Search</span>
+    <span class="relative block">
+      <svg class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10.5 10.5L14 14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+      <input id="q" class="surface" type="search" placeholder="Album or artist" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" aria-keyshortcuts="/">
+    </span>
+  </label>
+  <div class:list={[field, 'flex-[2_1_240px]']}><span class={label}>Size</span>
+    <div class="slider surface flex items-center gap-3 px-3 text-muted">
+      <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true" set:html={picture} />
+      <input id="zoom" type="range" min="0" max="10" step="1" value="5" aria-label="Cover size">
+      <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" set:html={picture} />
+    </div>
+  </div>
+  <div class="ml-auto flex h-9 flex-none items-center self-end px-0.5 text-[13px] font-medium whitespace-nowrap text-muted [&_a]:text-text [&_a]:no-underline [&_a:hover]:underline" id="account" hidden></div>
+  <button type="button" class:list={['fold absolute top-full left-1/2 grid h-5 w-14 -translate-x-1/2 place-items-center rounded-b-[14px] border border-t-0 border-line bg-bar pb-0.5 text-muted transition-colors hover:text-text', blur]} id="fold" aria-expanded="true" title="Hide controls" aria-label="Hide controls">
+    <svg class="transition-transform duration-[250ms] ease-out" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+  </button>
+</header>

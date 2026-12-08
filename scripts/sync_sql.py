@@ -1,14 +1,14 @@
-"""Write SQL that syncs the 1001 snapshots in data/ into D1.
+"""Sync the 1001 album pool and Jack's 1001 ratings into D1.
 
-    python3 scripts/sync_sql.py            # writes seed/albums.sql and seed/ratings.sql
-    npx wrangler d1 execute albums --remote --file seed/albums.sql
-    npx wrangler d1 execute albums --remote --file seed/ratings.sql
+    python3 scripts/sync_sql.py
 
-The weekly workflow (.github/workflows/sync-1001.yml) does exactly this. Both files are safe to re-run. D1 runs
-each file as one transaction, so a single failing statement undoes the whole file: everything written here is
-checked first against the CHECK constraints and unique indexes it could trip.
+Downloads the pool and the project from the 1001 API, and runs the SQL below on the live database and then on
+albums-preview (whose failure only warns). The weekly workflow (.github/workflows/sync-1001.yml) runs it, with
+CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID set for wrangler. It's safe to re-run. D1 runs each batch as one
+transaction, so a single failing statement undoes the whole batch: everything written here is checked first
+against the CHECK constraints and unique indexes it could trip.
 
-albums.sql, in order:
+The albums batch, in order:
 1. Re-keys albums whose Spotify id changed upstream. 1001 keeps an album's id (album_lists.external_id) when
    its Spotify id changes, so the album found by that id takes the new Spotify id and keeps its own id, and
    with it its rating, links and running time. If another album already holds the new Spotify id, both are
@@ -16,41 +16,35 @@ albums.sql, in order:
 2. Takes albums that have left the 1001 pool off the 1001albums list (the album and any rating stay).
 3. Upserts every album by Spotify id, with its 1001 stats. An album the albums table would refuse is skipped
    with a warning (it stays on the list, unchanged), so one bad row can't fail the sync.
-4. Stores Wikipedia links from data/album-links.json (see fetch_links.py), never clearing one.
-5. Stores running times from data/album-durations.json (see fetch_durations.py), never clearing one.
 
-ratings.sql copies in each 1001 rating once: only for an album with no rating and no earlier import
+The ratings batch copies in each 1001 rating once: only for an album with no rating and no earlier import
 (rating_imports), then records the import. So a rating made on the site always wins, and a rating cleared on
 the site stays cleared.
+
+Wikipedia links and running times are filled in afterwards, straight into D1, by fetch_links.py and
+fetch_durations.py.
 """
 
 from __future__ import annotations
 
 import dataclasses
-import datetime as dt
-import json
 import math
-import pathlib
 import re
 from collections.abc import Iterable, Mapping
 from typing import Any
 
 from _common import (
-    DATA,
-    DURATIONS_FILE,
-    LINKS_FILE,
-    PROJECT_FILE,
-    SEED,
-    STATS_FILE,
-    WIKI_URL,
-    atomic_write_text,
-    committed_albums,
-    load_json,
-    renamed_spotify_ids,
+    LIST,
+    PROJECT_URL,
+    STATS_URL,
+    clean_text,
+    d1_query,
+    d1_write,
+    download_json,
+    q,
 )
 
-LIST = "1001albums"
-# The pool has ~1100 albums; a short snapshot is a bad fetch, not a hundred albums leaving at once.
+# The pool has ~1100 albums; a short download is a bad fetch, not a hundred albums leaving at once.
 MIN_POOL_SIZE = 1000
 # The ranges the CHECK constraints allow.
 YEAR_RANGE = range(1900, 2101)  # albums_year_range
@@ -58,35 +52,11 @@ MIN_AVERAGE_RATING, MAX_AVERAGE_RATING = 0, 5  # album_lists_average_rating_rang
 RATING_RANGE = range(1, 6)  # ratings_rating_range
 RATED_AT = re.compile(r"\d{4}-\d{2}-\d{2}T.*Z")  # ratings_rated_at_iso
 MAX_WARNINGS = 20  # problems printed one by one; past this they're only counted
-# C0 control characters and DEL, apart from tab, newline and carriage return: never wanted in a title,
-# and NUL cuts a string short in some SQLite tooling.
-CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
 Album = Mapping[str, Any]
 
 
 # --- Values -------------------------------------------------------------------------------------------------
-
-
-def clean_text(s: str) -> str:
-    return CONTROL_CHARS.sub("", s)
-
-
-def q(v: object) -> str:
-    """Quote a value as an SQL literal. Lists and dicts become JSON text. Refuses NaN and infinities."""
-    if v is None:
-        return "NULL"
-    if isinstance(v, bool):
-        return "1" if v else "0"
-    if isinstance(v, int):
-        return str(v)
-    if isinstance(v, float):
-        if not math.isfinite(v):
-            raise ValueError(f"{v!r} has no SQL literal")
-        return repr(v)
-    if not isinstance(v, str):
-        v = json.dumps(v, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
-    return "'" + clean_text(v).replace("'", "''") + "'"
 
 
 def year(album: Album) -> int | None:
@@ -197,7 +167,7 @@ def identified(albums: Iterable[object]) -> list[Album]:
 # --- SQL ----------------------------------------------------------------------------------------------------
 
 LIST_ID = f"(SELECT id FROM lists WHERE slug = {q(LIST)})"
-# The stats a list entry takes from the snapshot.
+# The stats a list entry takes from the download.
 LIST_STATS = (
     "url = excluded.url, votes = excluded.votes, average_rating = excluded.average_rating,"
     " controversial_score = excluded.controversial_score"
@@ -205,7 +175,7 @@ LIST_STATS = (
 
 
 def rekey_sql(album: Album) -> str:
-    """Give the album listed under this 1001 id the snapshot's Spotify id, unless another album already has it."""
+    """Give the album listed under this 1001 id the download's Spotify id, unless another album already has it."""
     sid = q(album["spotifyId"])
     return (
         f"UPDATE albums SET spotify_id = {sid} "
@@ -262,7 +232,7 @@ def leave_list_sql(pool: Iterable[str]) -> str:
 
 
 def albums_sql(good: Iterable[Album], pool: Iterable[Album]) -> list[str]:
-    """Steps 1-3 of albums.sql. good is what partition() passed; pool is identified(snapshot)."""
+    """The albums batch. good is what partition() passed; pool is identified(albums)."""
     pool = list(pool)
     out = ["-- 1. Albums whose Spotify id changed upstream take the new id, unless another album holds it."]
     out += [rekey_sql(a) for a in pool]
@@ -271,27 +241,6 @@ def albums_sql(good: Iterable[Album], pool: Iterable[Album]) -> list[str]:
     out.append("-- 3. Every album, and its 1001 stats.")
     for a in good:
         out += [upsert_album_sql(a), upsert_list_entry_sql(a)]
-    return out
-
-
-def links_sql(links: Mapping[str, Any]) -> list[str]:
-    """Store each valid Wikipedia link. Never clears one: an entry without a link, or with junk, is skipped."""
-    out = ["-- 4. Wikipedia links."]
-    for sid, entry in sorted(links.items()):
-        wiki = entry.get("wikipedia") if isinstance(entry, Mapping) else None
-        if isinstance(wiki, str) and WIKI_URL.fullmatch(wiki):
-            out.append(f"UPDATE albums SET wikipedia_url = {q(wiki)} WHERE spotify_id = {q(sid)};")
-    return out
-
-
-def durations_sql(durations: Mapping[str, Any]) -> list[str]:
-    """Store each known running time. An entry that only records a lookup that found nothing is skipped."""
-    out = ["-- 5. Running times."]
-    out += [
-        f"UPDATE albums SET duration_ms = {q(ms)} WHERE spotify_id = {q(sid)};"
-        for sid, ms in sorted(durations.items())
-        if isinstance(ms, int) and not isinstance(ms, bool) and ms > 0
-    ]
     return out
 
 
@@ -339,7 +288,7 @@ def ratings_sql(ratings: Mapping[str, tuple[int, str]]) -> list[str]:
     return out
 
 
-# --- Reporting and files ------------------------------------------------------------------------------------
+# --- Reporting and running ------------------------------------------------------------------------------------
 
 
 def warn(problems: list[str], what: str) -> None:
@@ -352,7 +301,7 @@ def warn(problems: list[str], what: str) -> None:
 
 @dataclasses.dataclass
 class Sync:
-    """The two SQL files for one snapshot, and what had to be left out of them."""
+    """The two SQL batches for one download, and what had to be left out of them."""
 
     albums_sql: list[str]
     ratings_sql: list[str]
@@ -362,12 +311,12 @@ class Sync:
     skipped_ratings: list[str]  # ratings left out, and why
 
 
-def build(albums: list[object], history: list[object], links: Mapping[str, Any], durations: Mapping[str, Any]) -> Sync:
-    """The SQL for a snapshot. Doesn't check the pool's size: main() does, before anything is built."""
+def build(albums: list[object], history: list[object]) -> Sync:
+    """The SQL for a download. Doesn't check the pool's size: main() does, before anything is built."""
     good, skipped = partition(albums)
     ratings, skipped_ratings = history_ratings(history)
     return Sync(
-        albums_sql=albums_sql(good, identified(albums)) + links_sql(links) + durations_sql(durations),
+        albums_sql=albums_sql(good, identified(albums)),
         ratings_sql=ratings_sql(ratings),
         albums=len(good),
         skipped=skipped,
@@ -376,33 +325,31 @@ def build(albums: list[object], history: list[object], links: Mapping[str, Any],
     )
 
 
-def write_sql(path: pathlib.Path, title: str, statements: list[str]) -> None:
-    head = f"-- {title}\n-- Written by scripts/sync_sql.py on {dt.date.today().isoformat()}, and is safe to re-run.\n"
-    atomic_write_text(path, head + "\n".join(statements) + "\n")
+COUNTS = (
+    "SELECT (SELECT count(*) FROM albums) AS albums, (SELECT count(*) FROM album_lists) AS on_lists,"
+    " (SELECT count(*) FROM ratings) AS ratings, (SELECT count(wikipedia_url) FROM albums) AS wikipedia,"
+    " (SELECT count(duration_ms) FROM albums) AS durations"
+)
 
 
-def main(data: pathlib.Path = DATA, out: pathlib.Path = SEED) -> None:
-    albums = load_json(data / STATS_FILE)["albums"]
-    history = load_json(data / PROJECT_FILE)["history"]
-    links = load_json(data / LINKS_FILE, {})
-    durations = load_json(data / DURATIONS_FILE, {})
+def main() -> None:
+    albums = download_json(STATS_URL)["albums"]
+    history = download_json(PROJECT_URL)["history"]
 
     pool = len(identified(albums))
     if pool < MIN_POOL_SIZE:
-        raise SystemExit(f"Only {pool} albums in the snapshot (expected {MIN_POOL_SIZE}+); refusing to sync")
-    for old, new in sorted(renamed_spotify_ids(committed_albums(data / STATS_FILE), albums).items()):
-        print(f"::notice::Spotify id changed upstream: {old} -> {new}; the album takes the new id")
-    sync = build(albums, history, links, durations)
+        raise SystemExit(f"Only {pool} albums from the 1001 API (expected {MIN_POOL_SIZE}+); refusing to sync")
+    sync = build(albums, history)
     warn(sync.skipped, "albums")
     warn(sync.skipped_ratings, "ratings")
 
-    out.mkdir(exist_ok=True)
-    write_sql(out / "albums.sql", "Albums, 1001 stats, Wikipedia links and running times", sync.albums_sql)
-    write_sql(out / "ratings.sql", "1001 ratings, each copied in once", sync.ratings_sql)
+    d1_write(sync.albums_sql)
+    d1_write(sync.ratings_sql)
     print(
-        f"Wrote {out / 'albums.sql'} ({sync.albums} albums, {len(sync.skipped)} skipped) and "
-        f"{out / 'ratings.sql'} ({sync.ratings} rated albums, {len(sync.skipped_ratings)} skipped)"
+        f"Synced {sync.albums} albums ({len(sync.skipped)} skipped) and "
+        f"{sync.ratings} rated albums ({len(sync.skipped_ratings)} skipped)"
     )
+    print(d1_query(COUNTS))
 
 
 if __name__ == "__main__":

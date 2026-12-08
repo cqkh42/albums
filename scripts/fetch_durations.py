@@ -1,25 +1,20 @@
-"""Fill data/album-durations.json with each album's running time, from the Spotify Web API.
+"""Fill in album running times in D1, from the Spotify Web API.
 
     SPOTIFY_CLIENT_ID=... SPOTIFY_CLIENT_SECRET=... python3 scripts/fetch_durations.py
 
-For every album in data/albums-stats.json without a duration yet, it fetches the album from Spotify
+For every album on the 1001 list whose albums.duration_ms is still empty, it fetches the album from Spotify
 (client-credentials flow, no user sign-in) and sums its tracks' duration_ms, following the track list's pages
 for albums with more than 50 tracks. Since February 2026, development-mode apps can't fetch several albums in
 one call, so it's one call per album (plus one per extra page of tracks), and Spotify allows only a few hundred
 a day: past that it answers 429 with a Retry-After of about a day, and the script stops until next run.
 
-album-durations.json maps a Spotify id to its running time in milliseconds. An album Spotify doesn't know
-(400 or 404), or that has no track lengths, gets {"checked": "YYYY-MM-DD"} instead and isn't asked about again
-for RECHECK_AFTER. When an album's Spotify id changes upstream, its entry moves to the new id.
-
-Without the two environment variables it does nothing. An album that fails for any other reason is tried again
-next run. The script saves as it goes (atomically) and never fails the sync.
+Running times are written straight to D1 (live and preview) as it goes. Without the two environment variables
+it does nothing. An album it can't get a running time for is tried again next run. It never fails the sync.
 """
 
 from __future__ import annotations
 
 import base64
-import datetime as dt
 import json
 import os
 import sys
@@ -27,27 +22,20 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from _common import (
-    CHECKED,
-    DATA,
-    DURATIONS_FILE,
+    LIST,
     RETRY,
-    STATS_FILE,
     NotFound,
     OutOfTime,
     Stats,
     WaitTooLong,
-    atomic_write_json,
-    checked_on,
-    committed_albums,
+    d1_query,
+    d1_write,
     fetch,
-    follow_renames,
-    load_json,
-    recently_checked,
-    renamed_spotify_ids,
+    q,
 )
 
 API = "https://api.spotify.com/v1"
@@ -59,8 +47,14 @@ TIMEOUT = 30
 TOKEN_MARGIN = 60  # seconds before a token's expiry that a new one is fetched
 DEFAULT_TOKEN_LIFETIME = 3600
 SAVE_EVERY = 100  # albums
+# Albums on the 1001 list without a running time.
+TODO_SQL = (
+    "SELECT a.spotify_id AS spotifyId FROM albums a JOIN album_lists al ON al.album_id = a.id"
+    f" JOIN lists l ON l.id = al.list_id WHERE l.slug = {q(LIST)} AND a.spotify_id IS NOT NULL"
+    " AND a.duration_ms IS NULL ORDER BY a.id"
+)
 
-Durations = dict[str, int | dict[str, str]]
+Durations = dict[str, int]  # Spotify id: running time in ms
 
 
 class Stop(Exception):
@@ -70,29 +64,12 @@ class Stop(Exception):
 # --- Pure pieces --------------------------------------------------------------------------------------------
 
 
-def normalize(raw: Mapping[str, Any]) -> Durations:
-    """Only valid entries: a running time (a positive whole number), else a valid "checked" date."""
-    durations: Durations = {}
-    for sid, value in raw.items():
-        if isinstance(value, int) and not isinstance(value, bool) and value > 0:
-            durations[sid] = value
-        elif (when := checked_on(value)) is not None:
-            durations[sid] = {CHECKED: when.isoformat()}
-    return durations
-
-
-def has_duration(durations: Durations, sid: str) -> bool:
-    return isinstance(durations.get(sid), int)
-
-
-def todo(albums: Iterable[Mapping[str, Any]], durations: Durations, today: dt.date) -> list[str]:
-    """Spotify ids of albums without a running time that weren't found wanting lately."""
+def durations_sql(durations: Mapping[str, int]) -> list[str]:
+    """Store each running time."""
     return [
-        a["spotifyId"]
-        for a in albums
-        if a.get("spotifyId")
-        and not has_duration(durations, a["spotifyId"])
-        and not recently_checked(durations.get(a["spotifyId"]), today)
+        f"UPDATE albums SET duration_ms = {q(ms)} WHERE spotify_id = {q(sid)};"
+        for sid, ms in sorted(durations.items())
+        if isinstance(ms, int) and not isinstance(ms, bool) and ms > 0
     ]
 
 
@@ -218,7 +195,6 @@ def collect(
     durations: Durations,
     lookup: Callable[[str], int | None],
     save: Callable[[Durations], None],
-    today: dt.date,
 ) -> tuple[int, int, int]:
     """Look up each album's running time into durations. Returns (found, none to find, failed).
 
@@ -231,7 +207,6 @@ def collect(
             try:
                 ms = lookup(sid)
             except NotFound:
-                durations[sid] = {CHECKED: today.isoformat()}
                 gone += 1
             else:
                 if ms:
@@ -250,35 +225,27 @@ def collect(
 
 
 def main() -> None:
-    stats_path, durations_path = DATA / STATS_FILE, DATA / DURATIONS_FILE
-    albums = load_json(stats_path)["albums"]
-    durations = normalize(load_json(durations_path, {}))
-    today = dt.date.today()
-    stats = Stats()
-
-    def save(durations: Durations) -> None:
-        atomic_write_json(durations_path, durations)
-
-    # Even without credentials, so the file keeps following the albums.
-    moved = follow_renames(durations, renamed_spotify_ids(committed_albums(stats_path), albums))
-    if moved:
-        save(durations)
-        print(f"{moved} entries moved to their album's new Spotify id", flush=True)
-
     cid, secret = os.environ.get("SPOTIFY_CLIENT_ID"), os.environ.get("SPOTIFY_CLIENT_SECRET")
     if not (cid and secret):
         unset = [n for n, v in (("SPOTIFY_CLIENT_ID", cid), ("SPOTIFY_CLIENT_SECRET", secret)) if not v]
         print(f"{' and '.join(unset)} not set as a repository secret; skipping album durations")
         return
-    ids = todo(albums, durations, today)
-    print(f"{len(albums)} albums; {len(ids)} without a duration to look up", flush=True)
+    ids = [row["spotifyId"] for row in d1_query(TODO_SQL)]
+    print(f"{len(ids)} albums without a duration", flush=True)
+    durations: Durations = {}
+    saved: set[str] = set()
+    stats = Stats()
+
+    def save(durations: Durations) -> None:
+        new = {sid: ms for sid, ms in durations.items() if sid not in saved}
+        d1_write(durations_sql(new))
+        saved.update(new)
 
     client = Client(cid, secret, stats, deadline=time.monotonic() + BUDGET)
-    found, gone, failed = collect(ids, durations, client.duration, save, today)
-    have = sum(has_duration(durations, a["spotifyId"]) for a in albums if a.get("spotifyId"))
+    found, gone, failed = collect(ids, durations, client.duration, save)
     print(
-        f"{found} durations found, {gone} albums Spotify has none for (asked again in a few weeks), "
-        f"{failed} failed (tried again next run); {have}/{len(albums)} albums now have one",
+        f"{found} durations found, {gone} albums Spotify has none for, {failed} failed; "
+        f"{len(ids) - found} albums still without one (tried again next run)",
         flush=True,
     )
     print(f"Responses: {stats.summary()}", flush=True)
