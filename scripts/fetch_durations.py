@@ -2,7 +2,7 @@
 
     SPOTIFY_CLIENT_ID=... SPOTIFY_CLIENT_SECRET=... python3 scripts/fetch_durations.py
 
-For every album on the 1001 list whose albums.duration_ms is still empty, it fetches the album from Spotify
+For every album on a list whose albums.duration_ms is still empty, it fetches the album from Spotify
 (client-credentials flow, no user sign-in) and sums its tracks' duration_ms, following the track list's pages
 for albums with more than 50 tracks. Since February 2026, development-mode apps can't fetch several albums in
 one call, so it's one call per album (plus one per extra page of tracks), and Spotify allows only a few hundred
@@ -26,7 +26,6 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 from _common import (
-    LIST,
     RETRY,
     NotFound,
     OutOfTime,
@@ -47,11 +46,10 @@ TIMEOUT = 30
 TOKEN_MARGIN = 60  # seconds before a token's expiry that a new one is fetched
 DEFAULT_TOKEN_LIFETIME = 3600
 SAVE_EVERY = 100  # albums
-# Albums on the 1001 list without a running time.
+# Albums on any list without a running time.
 TODO_SQL = (
-    "SELECT a.spotify_id AS spotifyId FROM albums a JOIN album_lists al ON al.album_id = a.id"
-    f" JOIN lists l ON l.id = al.list_id WHERE l.slug = {q(LIST)} AND a.spotify_id IS NOT NULL"
-    " AND a.duration_ms IS NULL ORDER BY a.id"
+    "SELECT a.spotify_id AS spotifyId FROM albums a WHERE a.spotify_id IS NOT NULL AND a.duration_ms IS NULL"
+    " AND EXISTS (SELECT 1 FROM album_lists al WHERE al.album_id = a.id) ORDER BY a.id"
 )
 
 Durations = dict[str, int]  # Spotify id: running time in ms

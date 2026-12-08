@@ -3,7 +3,7 @@
     python3 scripts/fetch_links.py
 
 The 1001 stats pool has no Wikipedia link, and the project history only has one for albums already
-generated. Every run, for every album on the 1001 list whose albums.wikipedia_url is still empty, this looks
+generated. Every run, for every album on a list whose albums.wikipedia_url is still empty, this looks
 in three places, cheapest first:
 
 1. the project history (fetched from the 1001 API);
@@ -59,11 +59,13 @@ PAGE_ATTEMPTS = 3
 PAGE_TIMEOUT = 30
 PAGE_BUDGET = 20 * 60  # seconds of page reading per run
 SAVE_EVERY = 25  # pages
-# Albums on the 1001 list without a Wikipedia link, shaped like the 1001 API's albums.
+# Albums on any list without a Wikipedia link, shaped like the 1001 API's albums (globalReviewsUrl is the
+# album's 1001 page, NULL for an album only on another list).
 TODO_SQL = (
     "SELECT a.spotify_id AS spotifyId, al.url AS globalReviewsUrl FROM albums a"
-    " JOIN album_lists al ON al.album_id = a.id JOIN lists l ON l.id = al.list_id"
-    f" WHERE l.slug = {q(LIST)} AND a.spotify_id IS NOT NULL AND a.wikipedia_url IS NULL"
+    f" LEFT JOIN album_lists al ON al.album_id = a.id AND al.list_id = (SELECT id FROM lists WHERE slug = {q(LIST)})"
+    " WHERE a.spotify_id IS NOT NULL AND a.wikipedia_url IS NULL"
+    " AND EXISTS (SELECT 1 FROM album_lists x WHERE x.album_id = a.id)"
 )
 SPOTIFY_ID = re.compile(r"[0-9A-Za-z]{22}")
 PAGE = re.compile(r"https://1001albumsgenerator\.com/albums/[^/?#]+/[^/?#]+")

@@ -100,6 +100,7 @@ function Album({ li, dialog }: { li: HTMLLIElement; dialog: HTMLDialogElement })
 
   const when = r.rating && r.ratedAt ? new Date(r.ratedAt) : null;
   const meta = [d.artist, d.year, d.duration && minutes(+d.duration)].filter(Boolean).join(' · ');
+  const prize = d.mercury ? `Mercury Prize ${d.mercury} ${d.winner ? 'winner' : 'shortlist'}` : '';
   const href = li.querySelector('a')?.getAttribute('href');
   const n = note.value.text ? note.value : api.value === 'failed' ? { text: "Ratings couldn't be loaded just now." } : null;
 
@@ -114,6 +115,7 @@ function Album({ li, dialog }: { li: HTMLLIElement; dialog: HTMLDialogElement })
           <div class="min-w-0">
             <h2 class="m-0 text-[17px] leading-tight font-[650]" id="d-title">{d.name}</h2>
             <p class="mt-0.5 mb-0 text-muted">{meta}</p>
+            {prize && <p class="mt-0.5 mb-0 text-[13px] text-muted">{prize}</p>}
           </div>
           <div class="flex flex-none gap-1">
             {/* The 1001 data has the article for many albums; search Wikipedia for the rest. */}

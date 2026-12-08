@@ -37,7 +37,7 @@ export const albums = sqliteTable(
   ],
 );
 
-/** A curated list of albums. Only 1001albums for now. */
+/** A curated list of albums: 1001albums and mercury (Mercury Prize shortlists). */
 export const lists = sqliteTable(
   'lists',
   {
@@ -54,7 +54,8 @@ export const lists = sqliteTable(
 
 /**
  * Which albums are on which list, with what that list's source says about them.
- * The 1001 stats (votes, average rating, controversy) belong to the list, not the album.
+ * The 1001 stats (votes, average rating, controversy) belong to the list, not the album, and so do the
+ * Mercury Prize year and whether the album won it.
  */
 export const albumLists = sqliteTable(
   'album_lists',
@@ -66,6 +67,9 @@ export const albumLists = sqliteTable(
     votes: integer('votes'),
     averageRating: real('average_rating'),
     controversialScore: real('controversial_score'),
+    // Mercury Prize: the year of the shortlist, and whether the album won that year.
+    year: integer('year'),
+    winner: integer('winner', { mode: 'boolean' }).notNull().default(false),
   },
   (t) => [
     primaryKey({ columns: [t.albumId, t.listId] }),

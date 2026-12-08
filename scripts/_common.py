@@ -92,8 +92,14 @@ def wrangler(db: tuple[str, ...], *args: str, capture: bool = False) -> str:
     return done.stdout or ""
 
 
-def d1_query(sql: str, db: tuple[str, ...] = PROD) -> list[dict[str, Any]]:
-    """The rows a read-only query returns."""
+def preview_only() -> bool:
+    """D1_PREVIEW_ONLY=1 points the scripts at albums-preview alone (a manual run from a pull request's branch)."""
+    return os.environ.get("D1_PREVIEW_ONLY") == "1"
+
+
+def d1_query(sql: str, db: tuple[str, ...] | None = None) -> list[dict[str, Any]]:
+    """The rows a read-only query returns (from the live database unless told otherwise)."""
+    db = db or (PREVIEW if preview_only() else PROD)
     out = json.loads(wrangler(db, "--json", "--command", sql, capture=True))
     return [row for result in out for row in result.get("results") or []]
 
@@ -110,6 +116,9 @@ def d1_run(statements: list[str], db: tuple[str, ...] = PROD) -> None:
 
 def d1_write(statements: list[str]) -> None:
     """Run statements on the live database, then on the preview one. A preview failure only warns."""
+    if preview_only():
+        d1_run(statements, PREVIEW)
+        return
     d1_run(statements, PROD)
     if local():
         return

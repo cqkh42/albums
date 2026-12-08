@@ -20,6 +20,7 @@ interface Album {
   rating?: number | null;
   favourite?: boolean;
   ratedAt?: string | null;
+  lists?: { list: string; year?: number; winner?: boolean }[];
 }
 interface Me { canWrite?: boolean; loginUrl?: string }
 
@@ -29,6 +30,7 @@ const order = $('#order');
 const zoom = $<HTMLInputElement>('#zoom');
 const search = $<HTMLInputElement>('#q');
 const filter = $<HTMLSelectElement>('#filter');
+const listPick = $<HTMLSelectElement>('#list');
 const header = $('header');
 const empty = $('#empty');
 const dialog = $<HTMLDialogElement>('#card');
@@ -98,6 +100,12 @@ function tile(a: Album, slug: string) {
   const w = safeUrl(a.wikipediaUrl, WIKI);
   if (w) li.dataset.wiki = w; // the card's Wikipedia button uses it
   if (Number.isFinite(a.durationMs) && (a.durationMs as number) > 0) li.dataset.duration = String(a.durationMs);
+  // The lists it's on, for the List filter ("1001albums mercury mercury-winners"), and its Mercury year for the card.
+  const on = Array.isArray(a.lists) ? a.lists.filter(l => l && typeof l.list === 'string') : [];
+  const mercury = on.find(l => l.list === 'mercury');
+  li.dataset.lists = [...on.map(l => l.list), mercury?.winner ? 'mercury-winners' : ''].filter(Boolean).join(' ');
+  if (mercury && Number.isInteger(mercury.year)) li.dataset.mercury = String(mercury.year);
+  if (mercury?.winner) li.dataset.winner = '1';
   return li;
 }
 
@@ -231,6 +239,7 @@ async function start() {
     return s;
   };
   function shows(li: HTMLElement) {
+    if (listPick.value !== 'all' && !(li.dataset.lists || '').split(' ').includes(listPick.value)) return false;
     const f = ratingsReady ? filter.value : 'all';
     if (f === 'rated' && !li.dataset.rating) return false;
     if (f === 'unrated' && li.dataset.rating) return false;
@@ -272,7 +281,7 @@ async function start() {
     syncUrl(true);
     order.querySelector<HTMLElement>(`[data-act="${act}"]`)?.focus();
   });
-  filter.addEventListener('change', () => { applyVisibility(); setRove(firstTile()); window.scrollTo(0, 0); syncUrl(true); });
+  for (const s of [filter, listPick]) s.addEventListener('change', () => { applyVisibility(); setRove(firstTile()); window.scrollTo(0, 0); syncUrl(true); });
 
   function setQuery(value: string) {
     const terms = plain(value).split(' ').filter(Boolean);
@@ -436,6 +445,7 @@ async function start() {
       p.set('sort', sort.value);
       if (!ascending) p.set('order', 'desc');
     }
+    if (listPick.value !== 'all') p.set('list', listPick.value);
     if (filter.value !== 'all') p.set('show', filter.value);
     if (search.value.trim()) p.set('q', search.value.trim());
     const qs = p.toString();
@@ -463,6 +473,8 @@ async function start() {
     // Set every control, even to its default: browsers restore form values on reload.
     sort.value = [...sort.options].some(o => o.value === s) ? (s as string) : 'random';
     ascending = p.get('order') !== 'desc';
+    const list = p.get('list');
+    listPick.value = [...listPick.options].some(o => o.value === list) ? (list as string) : 'all';
     const show = p.get('show');
     filter.value = [...filter.options].some(o => o.value === show) ? (show as string) : 'all';
     search.value = p.get('q') || '';
