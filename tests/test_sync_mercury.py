@@ -68,6 +68,28 @@ def test_same_ignores_editions_case_and_the() -> None:
     assert sync_mercury.same("Beyoncé", "Beyonce", artist=True)
 
 
+def test_same_artist_is_lenient() -> None:
+    assert sync_mercury.same_artist(["Roni Size", "Reprazent"], "Roni Size & Reprazent")
+    assert sync_mercury.same_artist(["The London Suede"], "Suede")
+    assert sync_mercury.same_artist(["King Creosote", "Jon Hopkins"], "King Creosote & Jon Hopkins")
+    assert not sync_mercury.same_artist(["Blur"], "Suede")
+
+
+def test_symbol_titles_and_parts_match() -> None:
+    assert sync_mercury.same("÷", "÷ (Deluxe)")
+    assert not sync_mercury.same("÷", "x")
+    assert sync_mercury.same(
+        "Everything Not Saved Will Be Lost Pt. 1", "Everything Not Saved Will Be Lost \u2013 Part 1"
+    )
+
+
+def test_drops_a_withdrawn_note() -> None:
+    e = sync_mercury.entry(
+        ("Gorillaz \u2013 Gorillaz (nomination withdrawn at the request of the band)", None), 2001, False
+    )
+    assert e is not None and e.title == "Gorillaz"
+
+
 def spotify_album(sid: str, name: str, artist: str, year: str = "2024") -> dict[str, Any]:
     return {
         "id": sid,

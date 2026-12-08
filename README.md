@@ -80,7 +80,7 @@ Both lookup scripts write to D1 as they go and never fail the sync.
 
 `scripts/sync_mercury.py` runs in the same weekly workflow, before the lookups. It reads the shortlists table in Wikipedia's Mercury Prize article (1992 on) and adds each entry not already on the `mercury` list, keyed `2024-english-teacher-this-could-be-texas`, with its prize year and whether it won. A new entry goes to an album already in D1 with the same artist and title (most often a 1001 album, so it keeps one tile and one rating), else to the album a Spotify search finds (reusing one with that Spotify id), else to a new album with no Spotify id or cover. The article's link for the album fills in its Wikipedia link. It uses the same Spotify app as the running times, one or two searches per new album. A new September shortlist turns up on its own.
 
-Running the workflow by hand from a pull request's branch applies that branch's migrations to `albums-preview` and runs the Mercury sync there only, so the preview can show it. It never touches the live database.
+Running the workflow by hand from a pull request's branch applies that branch's migrations to `albums-preview` and runs the 1001 and Mercury syncs there only, so the preview can show it. It never touches the live database.
 
 ## Local development
 

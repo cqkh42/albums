@@ -88,14 +88,30 @@ def norm(s: str, *, artist: bool = False) -> str:
     edition note (titles) set aside."""
     if not artist:
         s = EDITION.sub("", s)
+    raw = s.strip().casefold()
     s = slug(s)
-    if artist:
-        s = re.sub(r"^the-", "", s)
-    return s.replace("-", "")
+    s = re.sub(r"^the-", "", s) if artist else re.sub(r"\bpart\b", "pt", s)
+    # A name of symbols alone ("÷") has no slug: compare it as written.
+    return s.replace("-", "") or raw
 
 
 def same(a: str, b: str, *, artist: bool = False) -> bool:
     return bool(norm(a, artist=artist)) and norm(a, artist=artist) == norm(b, artist=artist)
+
+
+def same_artist(names: list[str], artist: str) -> bool:
+    """Whether Spotify's artists for an album are the entry's artist. Lenient, since the title must match too:
+    one of them, all of them together ("Roni Size", "Reprazent" for "Roni Size & Reprazent"), or one name
+    inside the other ("The London Suede" for "Suede", "King Creosote" for "King Creosote & Jon Hopkins")."""
+    want = norm(artist, artist=True).replace("and", "").replace("with", "")
+    joined = "".join(norm(n, artist=True) for n in names).replace("and", "").replace("with", "")
+    if want and want == joined:
+        return True
+    for n in names:
+        got = norm(n, artist=True)
+        if len(got) >= 4 and len(want) >= 4 and (got in want or want in got):
+            return True
+    return False
 
 
 def name_key(artist: str, title: str) -> tuple[str, str]:
@@ -171,7 +187,9 @@ def entry(item: tuple[str, str | None], year: int, winner: bool) -> Entry | None
     parts = DASH.split(text, maxsplit=1)
     if len(parts) != 2 or not parts[0].strip() or not parts[1].strip():
         return None
-    return Entry(year, parts[0].strip(), parts[1].strip(), winner, link)
+    # "Gorillaz (nomination withdrawn at the request of the band)": keep the album, drop the note.
+    title = re.sub(r"\s*\((?:nomination )?withdrawn[^)]*\)$", "", parts[1].strip(), flags=re.IGNORECASE)
+    return Entry(year, parts[0].strip(), title, winner, link)
 
 
 def shortlists(page: str) -> list[Entry]:
@@ -223,7 +241,7 @@ def pick(results: Iterable[Any], e: Entry) -> Mapping[str, Any] | None:
         if not isinstance(a, Mapping) or not isinstance(a.get("id"), str) or not isinstance(a.get("name"), str):
             continue
         artists = [x.get("name") or "" for x in a.get("artists") or [] if isinstance(x, Mapping)]
-        if same(a["name"], e.title) and any(same(x, e.artist, artist=True) for x in artists):
+        if same(a["name"], e.title) and same_artist(artists, e.artist):
             return a
     return None
 
