@@ -20,7 +20,7 @@ A grid of every album cover in the [1001 Albums Generator](https://1001albumsgen
 - `data/mercury.json`: every Mercury Prize shortlisted album, one per line, with its Spotify id. The list itself: edit it to fix a match.
 - `scripts/sync_mercury.py`: makes D1's Mercury list match `data/mercury.json`.
 - `scripts/draft_mercury.py`: adds a new year's shortlist (and winners) to `data/mercury.json` from Wikipedia, with Spotify's guesses.
-- `scripts/watch_mercury.py`: lists albums on the Mercury Prize website's shortlist that `data/mercury.json` lacks.
+- `scripts/watch_mercury.py`: lists the albums and winners in Wikipedia's Mercury Prize article that `data/mercury.json` lacks.
 - `scripts/mercury.py`: what the Mercury scripts share (the file, name matching, the Wikipedia table, Spotify search).
 - `scripts/fetch_links.py`: finds Wikipedia links (Wikidata, then the 1001 album pages) for albums in D1 without one.
 - `scripts/fetch_durations.py`: sums album track lengths from the Spotify Web API for albums in D1 without one.
@@ -28,7 +28,7 @@ A grid of every album cover in the [1001 Albums Generator](https://1001albumsgen
 - `tests/`: pytest tests for the sync scripts, offline, on an in-memory SQLite built from `migrations/`.
 - `pyproject.toml`: ruff and pytest settings for the Python scripts.
 - `.github/workflows/sync-1001.yml`: weekly sync from the 1001 API and `data/mercury.json` into D1.
-- `.github/workflows/watch-mercury.yml`: on the 1st and 15th, opens an issue if the Mercury Prize website lists albums `data/mercury.json` lacks.
+- `.github/workflows/watch-mercury.yml`: on the 1st and 15th, opens an issue if Wikipedia's Mercury Prize article has albums or winners `data/mercury.json` lacks.
 - `.github/workflows/draft-mercury.yml`: run by hand to draft new Mercury Prize entries into `data/mercury.json`.
 - `.github/workflows/ci.yml`: on every pull request, type checks, checks the migrations match the schema, runs the tests, and bundles the Worker; lints and tests the Python scripts.
 
@@ -88,9 +88,9 @@ The Mercury Prize list lives in the repo, as `data/mercury.json`: one line per s
 
 `scripts/sync_mercury.py` runs in the weekly workflow, before the lookups, and makes the `mercury` list match the file. Each entry is keyed `2024-english-teacher-this-could-be-texas`. It goes to the album with its Spotify id (an album already in D1, most often a 1001 album so it keeps one tile and one rating, else a new one with Spotify's covers), or with no id, to an album in D1 with the same title and artist (written as loosely as "Roni Size" for "Roni Size & Reprazent"), else a new album with no cover. An entry whose album changes moves to the new one, keeping a rating where it can; one taken out of the file leaves the list, and an album left on no list, unrated, is deleted. Spotify is asked only for Spotify ids D1 doesn't have yet, so most weeks not at all.
 
-New shortlists are added with `scripts/draft_mercury.py` (or the **Draft Mercury Prize entries** workflow). It reads the shortlists table in Wikipedia's Mercury Prize article, adds the albums the file lacks and takes the article's winners, and gives each new album the Spotify id Spotify's search finds (editions, and a composer's name before a classical title, set aside), else from the artist's own albums on Spotify. `--retry` searches again for every album still without an id. For each miss it lists what Spotify offered. Check its guesses before committing.
+New shortlists are added with `scripts/draft_mercury.py` (or the **Draft Mercury Prize entries** workflow). It reads the shortlists table in Wikipedia's Mercury Prize article, adds the albums the file lacks and takes the article's winners, and gives each new album the Spotify id Wikidata has for its Wikipedia article, else the one Spotify's search finds (editions, and a composer's name before a classical title, set aside), else from the artist's own albums on Spotify. `--retry` searches again for every album still without an id. For each miss it lists what Spotify offered. Check its guesses before committing.
 
-`.github/workflows/watch-mercury.yml` reads the Mercury Prize website's [shortlist page](https://www.mercuryprize.com/shortlist/) on the 1st and 15th of each month and, if it lists albums the file lacks for that year, opens an issue naming them (or updates the open one).
+`.github/workflows/watch-mercury.yml` reads the same Wikipedia table on the 1st and 15th of each month and, if it has albums or winners the file lacks, opens an issue naming them (or updates the open one), so a new shortlist or winner is noticed without anyone looking.
 
 Running the workflow by hand from a pull request's branch applies that branch's migrations to `albums-preview` and runs the 1001 and Mercury syncs there only, so the preview can show it. It never touches the live database. Tick **reset_mercury** to clear the preview's Mercury list first (with the albums only it held, none of them rated) and load it again from the file.
 

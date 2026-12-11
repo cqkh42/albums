@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from draft_mercury import merge
+from draft_mercury import article_title, from_wikidata, merge
 from mercury import Entry
 
 
@@ -41,3 +41,45 @@ def test_never_removes_an_album_the_article_lacks() -> None:
     have = [Entry(1992, "Primal Scream", "Screamadelica", True)]
     entries, new, changed = merge(have, [])
     assert entries == have and new == [] and changed == []
+
+
+def test_takes_spotify_ids_from_wikidata_in_batches() -> None:
+    entries = [
+        Entry(
+            1998,
+            "Propellerheads",
+            "Decksandrumsandrockandroll",
+            False,
+            "https://en.wikipedia.org/wiki/Decksandrumsandrockandroll",
+        ),
+        Entry(1998, "Eliza Carthy", "Red Rice", False, "https://en.wikipedia.org/wiki/Red_Rice_(album)"),
+        Entry(1993, "Stan Tracey", "Portraits Plus", False),  # no article: not asked about
+    ]
+    asked: list[str] = []
+
+    def get(url: str):
+        asked.append(url)
+        return {
+            "entities": {
+                "Q1": {
+                    "sitelinks": {"enwiki": {"title": "Decksandrumsandrockandroll"}},
+                    "claims": {"P2205": [{"mainsnak": {"datavalue": {"value": "4AbPovKDCGEQ7JBlkh6LTo"}}}]},
+                },
+                "Q2": {"sitelinks": {"enwiki": {"title": "Red Rice (album)"}}, "claims": {}},
+                "Q3": {
+                    "sitelinks": {"enwiki": {"title": "Bad"}},
+                    "claims": {"P2205": [{"mainsnak": {"datavalue": {"value": "nope"}}}]},
+                },
+            }
+        }
+
+    assert from_wikidata(entries, get) == {"1998-propellerheads-decksandrumsandrockandroll": "4AbPovKDCGEQ7JBlkh6LTo"}
+    assert len(asked) == 1 and "Red+Rice+%28album%29" in asked[0] and "Portraits" not in asked[0]
+
+
+def test_article_title_reads_english_links_only() -> None:
+    assert (
+        article_title("https://en.wikipedia.org/wiki/Jesus%27_Blood_Never_Failed_Me_Yet")
+        == "Jesus' Blood Never Failed Me Yet"
+    )
+    assert article_title("https://de.wikipedia.org/wiki/Asyla") is None
