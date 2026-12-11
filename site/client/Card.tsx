@@ -37,11 +37,11 @@ function useCover(li: HTMLLIElement) {
 /** One pill per list the album is on; a Mercury winner gets the winner's pill rather than the nominee's. */
 function listPills(d: DOMStringMap) {
   const on = (d.lists || '').split(' ');
-  const year = d.mercury ? ` ${d.mercury}` : '';
-  const pills: { text: string; winner?: boolean }[] = [];
-  if (on.includes('1001albums')) pills.push({ text: '1001 Albums' });
-  if (d.winner) pills.push({ text: `Mercury Prize winner${year}`, winner: true });
-  else if (on.includes('mercury')) pills.push({ text: `Mercury Prize nominee${year}` });
+  const mercury = `Mercury Prize${d.mercury ? ` ${d.mercury}` : ''}`;
+  const pills: { text: string; kind: string }[] = [];
+  if (on.includes('1001albums')) pills.push({ text: '1001 Albums', kind: 'p1001' });
+  if (d.winner) pills.push({ text: `${mercury} (Winner)`, kind: 'winner' });
+  else if (on.includes('mercury')) pills.push({ text: `${mercury} (Nominee)`, kind: 'nominee' });
   return pills;
 }
 
@@ -208,7 +208,7 @@ function Album({ li, dialog }: { li: HTMLLIElement; dialog: HTMLDialogElement })
 
         {pills.length > 0 && (
           <ul class="m-0 flex list-none flex-wrap gap-1.5 p-0" aria-label="On these lists">
-            {pills.map(p => <li key={p.text} class={`pill ${p.winner ? 'winner' : ''}`}>{p.winner && <Star size={12} />}{p.text}</li>)}
+            {pills.map(p => <li key={p.text} class={`pill ${p.kind}`}>{p.kind === 'winner' && <Star size={12} />}{p.text}</li>)}
           </ul>
         )}
       </div>
