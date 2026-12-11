@@ -36,27 +36,28 @@ export const readLocal = (li: HTMLElement): Rating => ({
   ratedAt: li.dataset.ratedAt || null,
 });
 
+/** Store a rating on its tile. The stars and the favourite flag are independent: either can be set alone. */
 export function setLocal(li: HTMLElement, r: Partial<Rating> | null) {
   const rating = Number.isInteger(r?.rating) && (r?.rating as number) >= 1 && (r?.rating as number) <= 5 ? (r?.rating as number) : 0;
   if (rating) {
     li.dataset.rating = String(rating);
-    if (r?.favourite) li.dataset.fav = '1'; else delete li.dataset.fav;
     if (typeof r?.ratedAt === 'string') li.dataset.ratedAt = r.ratedAt; else delete li.dataset.ratedAt;
   } else {
-    delete li.dataset.rating; delete li.dataset.fav; delete li.dataset.ratedAt;
+    delete li.dataset.rating; delete li.dataset.ratedAt;
   }
+  if (r?.favourite) li.dataset.fav = '1'; else delete li.dataset.fav;
   paint(li);
   version.value++;
 }
 
-// The badge in the corner of a rated tile.
+// The badge in the corner of a rated or favourite tile.
 function paint(li: HTMLElement) {
   li.querySelector('.badge')?.remove();
   const r = readLocal(li);
-  if (!r.rating) return;
-  const seen = el('span', {}, icon('star', 11, 'star'), String(r.rating), r.favourite && icon('heart', 11, 'fav'));
+  if (!r.rating && !r.favourite) return;
+  const seen = el('span', {}, !!r.rating && icon('star', 11, 'star'), !!r.rating && String(r.rating), r.favourite && icon('heart', 11, 'fav'));
   seen.setAttribute('aria-hidden', 'true');
-  const said = el('span', { className: 'sr', textContent: `Rated ${r.rating} of 5${r.favourite ? ', a favourite' : ''}` });
+  const said = el('span', { className: 'sr', textContent: r.rating ? `Rated ${r.rating} of 5${r.favourite ? ', a favourite' : ''}` : 'A favourite' });
   li.append(el('span', { className: 'badge' }, seen, said));
 }
 
@@ -91,17 +92,18 @@ export function change(li: HTMLElement, next: Rating | null) {
 
 type Request = { method: 'DELETE' } | { method: 'PUT'; body: Partial<Pick<Rating, 'rating' | 'favourite'>> };
 
-// What to send to move the server from `have` to `want`, or null if they already agree.
+// The next request to move the server from `have` to `want`, or null if they already agree. Clearing the
+// stars is a DELETE of its own (it keeps the favourite flag), so a change can take two requests.
 function request(want: Rating, have: Rating): Request | null {
-  if (!want.rating) return have.rating ? { method: 'DELETE' } : null;
+  if (!want.rating && have.rating) return { method: 'DELETE' };
   const body: Partial<Rating> = {};
-  if (want.rating !== have.rating) body.rating = want.rating;
+  if (want.rating && want.rating !== have.rating) body.rating = want.rating;
   if (want.favourite !== have.favourite) body.favourite = want.favourite;
   return Object.keys(body).length ? { method: 'PUT', body } : null;
 }
 
 class SaveError extends Error {}
-async function send(id: string, req: Request): Promise<Rating> {
+async function send(id: string, req: Request, have: Rating): Promise<Rating> {
   const body = req.method === 'PUT' ? req.body : null;
   const res = await fetch(`/api/admin/ratings/${encodeURIComponent(id)}`, {
     method: req.method,
@@ -117,9 +119,9 @@ async function send(id: string, req: Request): Promise<Rating> {
     const detail = await res.json().catch(() => ({}));
     throw new SaveError(typeof detail.error === 'string' ? detail.error : res.statusText || `HTTP ${res.status}`);
   }
-  if (req.method === 'DELETE') return { rating: 0, favourite: false, ratedAt: null };
+  if (req.method === 'DELETE') return { ...have, rating: 0, ratedAt: null };
   const r = await res.json();
-  return { rating: r.rating, favourite: !!r.favourite, ratedAt: r.ratedAt ?? null };
+  return { rating: r.rating ?? 0, favourite: !!r.favourite, ratedAt: r.ratedAt ?? null };
 }
 
 async function flush(li: HTMLElement, s: Saves) {
@@ -127,18 +129,20 @@ async function flush(li: HTMLElement, s: Saves) {
   s.busy = true;
   let error: unknown = null;
   const id = li.dataset.id as string;
-  for (;;) {
+  // Send until the server agrees with the screen. Clearing the stars and the favourite together takes two
+  // requests; past that, rounds with no newer change mean the server won't agree, so stop.
+  for (let quiet = 0; quiet < 2; ) {
     const req = request(readLocal(li), s.confirmed);
     if (!req) break;
     const seq = s.seq;
     try {
-      s.confirmed = await send(id, req);
-      if (s.seq === seq) break; // nothing newer: done
+      s.confirmed = await send(id, req, s.confirmed);
     } catch (err) {
       console.warn('Could not save the rating', err);
       if (s.seq === seq) { error = err; break; } // nothing newer: give up and revert
       // Otherwise send the newer change.
     }
+    quiet = s.seq === seq ? quiet + 1 : 0;
   }
   s.busy = false;
   // Show what the server holds: its timestamps on success, the last confirmed value on failure.

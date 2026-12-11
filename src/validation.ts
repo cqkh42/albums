@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 /**
  * Body of PUT /api/admin/ratings/:albumId. Whole stars from 1 to 5 (matching the ratings CHECK) and/or the
- * favourite flag; at least one. favourite alone changes an existing rating's flag.
+ * favourite flag; at least one. Each can be sent without the other, on a rated album or not.
  */
 export const ratingBody = z
   .strictObject({

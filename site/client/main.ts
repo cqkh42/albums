@@ -164,12 +164,12 @@ async function start() {
       };
     }
     if (k === 'rating') {
-      // Unrated albums always go last; favourites lead within each star count.
+      // Unrated albums always go last; favourites lead within each star count, and among the unrated.
       const byArtist = compare('artist');
-      const score = (li: HTMLElement) => li.dataset.rating ? +li.dataset.rating * 2 + (li.dataset.fav ? 1 : 0) : -1;
+      const score = (li: HTMLElement) => li.dataset.rating ? +li.dataset.rating * 2 + (li.dataset.fav ? 1 : 0) : li.dataset.fav ? -1 : -2;
       return (a, b) => {
         const sa = score(a), sb = score(b);
-        if (sa !== sb) return sa < 0 ? 1 : sb < 0 ? -1 : ascending ? sb - sa : sa - sb;
+        if (sa !== sb) return sa < 0 && sb < 0 ? sb - sa : sa < 0 ? 1 : sb < 0 ? -1 : ascending ? sb - sa : sa - sb;
         return byArtist(a, b);
       };
     }
