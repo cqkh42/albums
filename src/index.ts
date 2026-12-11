@@ -1,5 +1,5 @@
 import { zValidator } from '@hono/zod-validator';
-import { and, eq, sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { type DrizzleD1Database, drizzle } from 'drizzle-orm/d1';
 import { Hono } from 'hono';
 import { html } from 'hono/html';
@@ -8,7 +8,7 @@ import { secureHeaders } from 'hono/secure-headers';
 import { accessConfig, accessUser, devWrites, requireAccess } from './auth';
 import type { AppEnv } from './env';
 import { albumLists, albums, lists, ratings } from './schema';
-import { albumIdParam, listQuery, ratingBody } from './validation';
+import { albumIdParam, ratingBody } from './validation';
 
 const DEFAULT_LIST = '1001albums';
 /** How long the edge keeps /api/albums. A write clears it in the writer's data centre at once. */
@@ -37,47 +37,63 @@ const ratingOf = (db: DrizzleD1Database, albumId: number) =>
     .innerJoin(albums, eq(albums.id, ratings.albumId))
     .where(eq(ratings.albumId, albumId));
 
-/** The edge-cache key for one list's albums, independent of the query string the page used. */
-const albumsCacheKey = (requestUrl: string, slug: string) =>
-  new Request(new URL(`/api/albums?list=${encodeURIComponent(slug)}`, requestUrl).toString());
+/** The edge-cache key for the albums, independent of the query string the page used. */
+const albumsCacheKey = (requestUrl: string) => new Request(new URL('/api/albums', requestUrl).toString());
 
 const albumExists = async (db: DrizzleD1Database, albumId: number) =>
   (await db.select({ id: albums.id }).from(albums).where(eq(albums.id, albumId))).length > 0;
 
+/** One album's place on one list: the list's slug, and for the Mercury Prize its year and whether it won. */
+type ListEntry = { list: string; year?: number; winner?: boolean };
+
 /** Read-only and public: anyone can see the albums and ratings. */
 const api = new Hono<AppEnv>()
-  /** Every album on a list (default 1001albums), with its covers, links, running time and rating: the page draws its tiles from it. */
-  .get('/albums', zValidator('query', listQuery, invalid), async (c) => {
-    const slug = c.req.valid('query').list ?? DEFAULT_LIST;
-    const key = albumsCacheKey(c.req.url, slug);
+  /**
+   * Every album on any list, once each, with its covers, links, running time, rating and the lists it's on:
+   * the page draws its tiles from it. url is the album's 1001 page, if it's on that list.
+   */
+  .get('/albums', async (c) => {
+    const key = albumsCacheKey(c.req.url);
     const cached = await caches.default.match(key);
     if (cached) return new Response(cached.body, cached);
 
     const db = drizzle(c.env.DB);
-    const [list] = await db.select({ id: lists.id }).from(lists).where(eq(lists.slug, slug));
-    if (!list) return c.json({ error: 'No such list' }, 404);
-    const rows = await db
-      .select({
-        id: albums.id,
-        spotifyId: albums.spotifyId,
-        title: albums.title,
-        artist: albums.artist,
-        year: albums.year,
-        covers: albums.covers,
-        url: albumLists.url,
-        wikipediaUrl: albums.wikipediaUrl,
-        durationMs: albums.durationMs,
-        rating: ratings.rating,
-        favourite: ratings.favourite,
-        ratedAt: ratings.ratedAt,
-      })
-      .from(albums)
-      .innerJoin(albumLists, and(eq(albumLists.albumId, albums.id), eq(albumLists.listId, list.id)))
-      .leftJoin(ratings, eq(ratings.albumId, albums.id))
-      .orderBy(albums.id);
+    const [rows, entries] = await Promise.all([
+      db
+        .select({
+          id: albums.id,
+          spotifyId: albums.spotifyId,
+          title: albums.title,
+          artist: albums.artist,
+          year: albums.year,
+          covers: albums.covers,
+          wikipediaUrl: albums.wikipediaUrl,
+          durationMs: albums.durationMs,
+          rating: ratings.rating,
+          favourite: ratings.favourite,
+          ratedAt: ratings.ratedAt,
+        })
+        .from(albums)
+        .leftJoin(ratings, eq(ratings.albumId, albums.id))
+        .where(sql`EXISTS (SELECT 1 FROM ${albumLists} WHERE ${albumLists.albumId} = ${albums.id})`)
+        .orderBy(albums.id),
+      db
+        .select({ albumId: albumLists.albumId, list: lists.slug, url: albumLists.url, year: albumLists.year, winner: albumLists.winner })
+        .from(albumLists)
+        .innerJoin(lists, eq(lists.id, albumLists.listId))
+        .orderBy(albumLists.albumId, lists.id),
+    ]);
+    const onLists = new Map<number, { url: string | null; lists: ListEntry[] }>();
+    for (const e of entries) {
+      const a = onLists.get(e.albumId) ?? { url: null, lists: [] };
+      if (e.list === DEFAULT_LIST) a.url = e.url;
+      a.lists.push(e.list === 'mercury' ? { list: e.list, year: e.year ?? undefined, winner: e.winner } : { list: e.list });
+      onLists.set(e.albumId, a);
+    }
+    const body = rows.map((r) => ({ ...r, url: onLists.get(r.id)?.url ?? null, lists: onLists.get(r.id)?.lists ?? [] }));
 
     // Browsers revalidate every time, so a rating shows on the next load; the edge holds it briefly.
-    const res = c.json(rows, 200, { 'Cache-Control': 'no-cache' });
+    const res = c.json(body, 200, { 'Cache-Control': 'no-cache' });
     const forEdge = res.clone();
     forEdge.headers.set('Cache-Control', `public, s-maxage=${ALBUMS_EDGE_TTL}`);
     c.executionCtx.waitUntil(caches.default.put(key, forEdge));
@@ -100,7 +116,7 @@ const admin = new Hono<AppEnv>()
   // Every write changes what /api/albums returns, so drop the cached copy in this data centre.
   .use(async (c, next) => {
     await next();
-    if (c.res.ok) c.executionCtx.waitUntil(caches.default.delete(albumsCacheKey(c.req.url, DEFAULT_LIST)));
+    if (c.res.ok) c.executionCtx.waitUntil(caches.default.delete(albumsCacheKey(c.req.url)));
   })
   /**
    * Rate an album, change its rating, or set its favourite flag. favourite is kept when left out, and

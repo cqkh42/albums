@@ -1,5 +1,5 @@
-// The album card: the cover, title, links, and the rating (stars you can set when signed in,
-// read-only otherwise). It draws whatever tile `current` holds; the page's script opens and closes
+// The album card: the cover, title, links, the rating (stars you can set when signed in,
+// read-only otherwise), and pills for the lists it's on. It draws whatever tile `current` holds; the page's script opens and closes
 // the <dialog> it lives in, and handles the URL and stepping between albums.
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { api, canWrite, change, current, note, readLocal, version } from './ratings';
@@ -32,6 +32,17 @@ function useCover(li: HTMLLIElement) {
     return () => { pre.onload = null; };
   }, [li]);
   return [src, setSrc] as const;
+}
+
+/** One pill per list the album is on; a Mercury winner gets the winner's pill rather than the nominee's. */
+function listPills(d: DOMStringMap) {
+  const on = (d.lists || '').split(' ');
+  const mercury = `Mercury Prize${d.mercury ? ` ${d.mercury}` : ''}`;
+  const pills: string[] = [];
+  if (on.includes('1001albums')) pills.push('1001 Albums');
+  if (d.winner) pills.push(`${mercury} (Winner)`);
+  else if (on.includes('mercury')) pills.push(`${mercury} (Nominee)`);
+  return pills;
 }
 
 export function Card({ dialog }: { dialog: HTMLDialogElement }) {
@@ -100,7 +111,7 @@ function Album({ li, dialog }: { li: HTMLLIElement; dialog: HTMLDialogElement })
 
   const when = r.rating && r.ratedAt ? new Date(r.ratedAt) : null;
   const meta = [d.artist, d.year, d.duration && minutes(+d.duration)].filter(Boolean).join(' · ');
-  const href = li.querySelector('a')?.getAttribute('href');
+  const pills = listPills(d);
   const n = note.value.text ? note.value : api.value === 'failed' ? { text: "Ratings couldn't be loaded just now." } : null;
 
   return (
@@ -178,9 +189,9 @@ function Album({ li, dialog }: { li: HTMLLIElement; dialog: HTMLDialogElement })
         {/* Always in the page, so screen readers hear "Saved" and errors as they appear. */}
         <p class={`-mt-1 mb-0 text-[12.5px] transition-opacity duration-300 empty:hidden ${n?.kind === 'err' ? 'font-medium text-error' : 'text-muted'} ${n && 'fading' in n && n.fading ? 'opacity-0' : ''}`} aria-live="polite">{n?.text}</p>
 
-        <div class="flex min-h-5 items-center justify-between gap-3 text-[13px]">
-          <div>
-            {edit && !!r.rating && (asking ? (
+        {edit && !!r.rating && (
+          <div class="flex min-h-5 items-center text-[13px]">
+            {asking ? (
               // Clearing a rating asks first, in place.
               <span class="flex items-baseline gap-2.5 whitespace-nowrap text-text">
                 <span>Clear rating?</span>
@@ -191,12 +202,15 @@ function Album({ li, dialog }: { li: HTMLLIElement; dialog: HTMLDialogElement })
             ) : (
               <button type="button" class={linkish} ref={clearRef}
                 onClick={startConfirm}>Clear rating</button>
-            ))}
+            )}
           </div>
-          {href && href !== '#' && (
-            <a class="ml-auto whitespace-nowrap text-muted no-underline hover:text-text" href={href} target="_blank" rel="noopener">Open on 1001 Albums ↗</a>
-          )}
-        </div>
+        )}
+
+        {pills.length > 0 && (
+          <ul class="m-0 flex list-none flex-wrap gap-1.5 p-0" aria-label="On these lists">
+            {pills.map(p => <li key={p} class="pill">{p}</li>)}
+          </ul>
+        )}
       </div>
     </div>
   );

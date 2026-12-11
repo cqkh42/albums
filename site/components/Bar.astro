@@ -1,5 +1,5 @@
 ---
-// The sticky bar: sort, order, the Show filter (once ratings load), search, cover size, sign-in,
+// The sticky bar: sort, order, the Lists filter, the Show filter (once ratings load), search, cover size, sign-in,
 // and the tab that folds it all away.
 const field = 'flex min-w-0 flex-col gap-1.5';
 const label = 'text-[10.5px] font-semibold uppercase tracking-[.12em] text-muted';
@@ -21,6 +21,20 @@ const picture = '<rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="
   </label>
   <div class:list={[field, 'flex-none']}><span class={label}>Order</span>
     <div class="segmented surface flex gap-0.5 p-[3px]" id="order" role="group" aria-label="Order"></div>
+  </div>
+  {/* Lists: all ticked to start with, showing every album; untick to narrow. The button opens a popover of checkboxes. */}
+  <div class:list={[field, 'flex-[1_1_200px]']}><span class={label} id="list-label">Lists</span>
+    <span class="relative block">
+      <button type="button" id="list" class="lists-button surface" popovertarget="list-menu" aria-labelledby="list-label list-value">
+        <span id="list-value">All lists</span>
+      </button>
+      <svg class={chevron} width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </span>
+    <fieldset id="list-menu" class="lists-menu" popover aria-label="Lists">
+      <label><input type="checkbox" value="1001albums" checked><span>1001 Albums</span></label>
+      <label><input type="checkbox" value="mercury" checked><span>Mercury Prize nominees</span></label>
+      <label><input type="checkbox" value="mercury-winners" checked><span>Mercury Prize winners</span></label>
+    </fieldset>
   </div>
   <label class:list={[field, 'filter flex-[1_1_160px]']} hidden><span class={label}>Show</span>
     <span class="select relative">

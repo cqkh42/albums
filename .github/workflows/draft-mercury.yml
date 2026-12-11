@@ -1,0 +1,61 @@
+name: Draft Mercury Prize entries
+
+# Run by hand: add the albums in Wikipedia's Mercury Prize article that data/mercury.json lacks (and its
+# winners), with Spotify's best guess at each one's id, using scripts/draft_mercury.py. Tick "retry" to search
+# Spotify again for every album still without an id. The run's log lists what Spotify offered for each miss.
+#
+# Run from a branch, it commits the file to that branch. Run from main, it opens a pull request with it. Check
+# the guesses before merging: one can be the wrong edition or the wrong album. (Commits made by this workflow
+# don't start CI; push any further change to run it.)
+
+on:
+  workflow_dispatch:
+    inputs:
+      retry:
+        description: "Search Spotify again for every album without a Spotify id"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: draft-mercury-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  draft:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Draft entries
+        env:
+          SPOTIFY_CLIENT_ID: ${{ secrets.SPOTIFY_CLIENT_ID || vars.SPOTIFY_CLIENT_ID }}
+          SPOTIFY_CLIENT_SECRET: ${{ secrets.SPOTIFY_CLIENT_SECRET }}
+          RETRY: ${{ inputs.retry && '--retry' || '' }}
+        run: python3 scripts/draft_mercury.py $RETRY
+
+      - name: Commit the file
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if git diff --quiet -- data/mercury.json; then
+            echo "data/mercury.json is unchanged"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/mercury.json
+          git commit -m "Draft Mercury Prize entries" -m "From Wikipedia and Spotify by the Draft Mercury Prize entries workflow."
+          if [ "$GITHUB_REF_NAME" != "${{ github.event.repository.default_branch }}" ]; then
+            git push origin "HEAD:$GITHUB_REF_NAME"
+            exit 0
+          fi
+          branch="mercury-draft-$GITHUB_RUN_ID"
+          git push origin "HEAD:refs/heads/$branch"
+          gh api "repos/$GITHUB_REPOSITORY/pulls" -f "title=Draft Mercury Prize entries" -f "head=$branch" \
+            -f "base=$GITHUB_REF_NAME" -f "body=New Mercury Prize albums and winners from Wikipedia, with Spotify's best guesses at their ids (see the workflow run's log for the misses). Check each guess before merging." \
+            --jq .html_url

@@ -14,7 +14,9 @@ beforeAll(async () => {
   await env.DB.batch([
     env.DB.prepare("INSERT INTO albums (id, spotify_id, title, artist, apple_music_url) VALUES (1, 'sp1', 'Blue', 'Joni Mitchell', 'https://music.apple.com/x')"),
     env.DB.prepare("INSERT INTO albums (id, spotify_id, title, artist) VALUES (2, 'sp2', 'Hejira', 'Joni Mitchell')"),
-    env.DB.prepare("INSERT INTO album_lists (album_id, list_id) SELECT id, (SELECT id FROM lists WHERE slug = '1001albums') FROM albums"),
+    env.DB.prepare("INSERT INTO albums (id, spotify_id, title, artist) VALUES (3, 'sp3', 'Off the list', 'Nobody')"),
+    env.DB.prepare("INSERT INTO album_lists (album_id, list_id, url) SELECT id, (SELECT id FROM lists WHERE slug = '1001albums'), 'https://1001albumsgenerator.com/albums/x/' || id FROM albums WHERE id < 3"),
+    env.DB.prepare("INSERT INTO album_lists (album_id, list_id, external_id, year, winner) VALUES (2, (SELECT id FROM lists WHERE slug = 'mercury'), '1976-joni-mitchell-hejira', 1976, 1)"),
   ]);
 });
 
@@ -55,7 +57,7 @@ const put = (id: string, body: unknown, headers: Record<string, string> = {}) =>
 
 beforeEach(async () => {
   await env.DB.prepare('DELETE FROM ratings').run();
-  await caches.default.delete('http://localhost/api/albums?list=1001albums');
+  await caches.default.delete('http://localhost/api/albums');
 });
 
 describe('auth on /api/admin', () => {
@@ -138,8 +140,12 @@ describe('GET /api/albums', () => {
     expect(rows.map((r) => [r.id, r.rating])).toEqual([[1, 5], [2, null]]);
     expect(rows[0]).not.toHaveProperty('appleMusicUrl');
   });
-  it('404s for an unknown list', async () => {
-    expect((await call('/api/albums?list=nope')).status).toBe(404);
+  it('lists each album once, with every list it is on', async () => {
+    const rows = await (await call('/api/albums')).json<{ id: number; url: string | null; lists: unknown[] }[]>();
+    expect(rows.map((r) => r.id)).toEqual([1, 2]);
+    expect(rows[0].lists).toEqual([{ list: '1001albums' }]);
+    expect(rows[1].lists).toEqual([{ list: '1001albums' }, { list: 'mercury', year: 1976, winner: true }]);
+    expect(rows[1].url).toBe('https://1001albumsgenerator.com/albums/x/2');
   });
   it('serves a cached copy until a write clears it', async () => {
     await call('/api/albums');
