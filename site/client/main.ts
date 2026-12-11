@@ -80,10 +80,10 @@ function tile(a: Album, slug: string) {
     .sort((x, y) => x.width - y.width);
   let img: HTMLElement;
   if (images.length) {
-    // Default to the ~300px cover; srcset lets the browser drop to 64px or step up to 640px. sizes="auto" sizes
-    // the download to the tile's real width at the current zoom (Chromium); others fall back to 150px.
+    // Default to the ~300px cover; srcset lets the browser drop to 64px or step up to 640px. The zoom sets
+    // sizes to the tile's real width, so the download matches the grid in every browser.
     img = el('img', {
-      loading: 'lazy', decoding: 'async', width: 300, height: 300, alt: label, sizes: 'auto, 150px',
+      loading: 'lazy', decoding: 'async', width: 300, height: 300, alt: label, sizes: '150px',
       srcset: images.map(i => `${i.url} ${i.width}w`).join(', '),
       src: (images.find(i => i.width >= 250) || images[images.length - 1]).url,
     });
@@ -132,6 +132,21 @@ async function start() {
   grid.addEventListener('error', e => { if (isImg(e.target)) failed(e.target); }, true);
   for (const img of grid.querySelectorAll('img')) {
     if (img.complete) img.naturalWidth ? img.classList.add('in') : img.currentSrc && failed(img);
+  }
+
+  // Load covers well before they scroll in: the browsers' own lazy loading starts late (Safari and Firefox
+  // barely ahead of the viewport, and tiles skipped by content-visibility later still). Watch the tiles and
+  // switch each cover to eager about two screens out, above or below.
+  if ('IntersectionObserver' in window) {
+    const ahead = new IntersectionObserver(seen => {
+      for (const e of seen) {
+        if (!e.isIntersecting) continue;
+        const img = e.target.querySelector('img');
+        if (img) img.loading = 'eager';
+        ahead.unobserve(e.target);
+      }
+    }, { rootMargin: '200% 0px' });
+    for (const li of tiles) if (li.querySelector('img')) ahead.observe(li);
   }
 
   /* ---------- Sorting, the Show filter and search ---------- */
@@ -375,8 +390,15 @@ async function start() {
   if (!Number.isFinite(wanted) || wanted < 20 || wanted > 4000) wanted = 120;
   let most = 0, fewest = 0;
   const width = () => grid.clientWidth || document.documentElement.clientWidth || 1;
+  let tilePx = 0;
   function setCols(n: number) {
     grid.style.gridTemplateColumns = `repeat(${n}, minmax(0, 1fr))`;
+    // Covers download at the tile's width (srcset picks the size, times the screen's pixel ratio).
+    const px = Math.ceil(width() / n);
+    if (px !== tilePx) {
+      tilePx = px;
+      for (const img of grid.querySelectorAll('img')) img.sizes = `${px}px`;
+    }
     zoom.style.setProperty('--fill', `${+zoom.max ? (+zoom.value / +zoom.max) * 100 : 0}%`);
     zoom.setAttribute('aria-valuetext', `${n} across`);
   }
