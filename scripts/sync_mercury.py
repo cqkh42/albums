@@ -9,18 +9,23 @@ album_lists.external_id ("2024-english-teacher-this-could-be-texas"), so a run o
 stored yet. A new September shortlist turns up by itself.
 
 A new entry is matched to an album in this order:
-1. an album already in D1 with the same artist and title (most often a 1001 album), so it keeps one tile and
-   one rating;
-2. a Spotify search (one call, a second if the first finds nothing). An album already holding that Spotify id
-   is used; otherwise a new album is added with Spotify's covers and release year. The title and artist stay
-   as Wikipedia writes them, without Spotify's "(Remastered 2011)";
+1. an album already in D1 with the same title and artist (most often a 1001 album), so it keeps one tile and
+   one rating. The artist may be written differently, as same_artist() allows ("Roni Size & Reprazent" for a
+   1001 "Roni Size");
+2. a Spotify search (up to three calls: artist and title, then both as plain words, then the title alone).
+   An album already holding that Spotify id is used; otherwise a new album is added with Spotify's covers and
+   release year. The title and artist stay as Wikipedia writes them, without Spotify's "(Remastered 2011)";
 3. otherwise a new album with no Spotify id or cover: the page shows its title instead.
 
 The Wikipedia article's own link for the album fills in albums.wikipedia_url where it's empty. Running times
 come later, from fetch_durations.py, as for every album.
 
 Writes go straight to D1 (live and preview) as it goes. Without the Spotify variables it does nothing. A
-Spotify error or a long pause stops the run, and the entries it didn't reach are tried again next run.
+Spotify error or a long pause stops the run, and the entries it didn't reach are tried again next run. For an
+entry Spotify doesn't match, the log shows what Spotify did return, so a miss can be put right.
+
+MERCURY_RESET=1, allowed only with D1_PREVIEW_ONLY=1, first takes every entry off the preview's list and deletes
+the albums only it held (none with a rating), so the whole list is matched again from scratch.
 """
 
 from __future__ import annotations
@@ -38,7 +43,7 @@ import urllib.request
 from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
-from _common import USER_AGENT, NotFound, Stats, d1_query, d1_write, fetch, q
+from _common import USER_AGENT, NotFound, Stats, d1_query, d1_write, fetch, preview_only, q
 from fetch_durations import API, BUDGET, Client, Stop
 
 LIST = "mercury"
@@ -246,19 +251,38 @@ def pick(results: Iterable[Any], e: Entry) -> Mapping[str, Any] | None:
     return None
 
 
-def search(get: Callable[[str], Mapping[str, Any] | None], e: Entry) -> Mapping[str, Any] | None:
-    """The entry's album on Spotify, or None. Raises Stop if Spotify can't be asked right now."""
-    for query in (f'album:"{e.title}" artist:"{e.artist}"', f"{e.artist} {e.title}"):
+def describe(a: Any) -> str:
+    """A Spotify album as the log shows it: "Title" by Artist, Artist (year)."""
+    if not isinstance(a, Mapping):
+        return "?"
+    artists = ", ".join(x.get("name") or "?" for x in a.get("artists") or [] if isinstance(x, Mapping))
+    year = release_year(a)
+    return f'"{a.get("name")}" by {artists or "?"}' + (f" ({year})" if year else "")
+
+
+def search(
+    get: Callable[[str], Mapping[str, Any] | None], e: Entry, log: Callable[[str], None] = print
+) -> Mapping[str, Any] | None:
+    """The entry's album on Spotify, or None. Raises Stop if Spotify can't be asked right now. When nothing
+    matches, logs the albums Spotify offered for each query, so the miss can be looked into."""
+    seen: list[str] = []
+    queries = (f'album:"{e.title}" artist:"{e.artist}"', f"{e.artist} {e.title}", f'album:"{e.title}"')
+    for query in queries:
         url = f"{API}/search?" + urllib.parse.urlencode({"q": query, "type": "album", "limit": 10})
         try:
             body = get(url)
         except NotFound:
+            seen.append(f"    {query}: not found")
             continue
         if body is None:
             raise Stop("Spotify search failed")
-        found = pick((body.get("albums") or {}).get("items") or [], e)
+        items = (body.get("albums") or {}).get("items") or []
+        found = pick(items, e)
         if found:
             return found
+        offered = "; ".join(describe(a) for a in items[:5]) or "nothing"
+        seen.append(f"    {query}: {offered}")
+    log(f"  no Spotify match for {e.year} {e.artist} - {e.title}. Spotify offered:\n" + "\n".join(seen))
     return None
 
 
@@ -318,14 +342,25 @@ def plan(
     Saves every SAVE_EVERY entries, and on the way out, whatever stops the run."""
     by_spotify = {a["spotifyId"]: a["id"] for a in albums if a.get("spotifyId")}
     by_name: dict[tuple[str, str], int] = {}
+    by_title: dict[str, list[Mapping[str, Any]]] = {}
     for a in albums:
         by_name.setdefault(name_key(a["artist"], a["title"]), a["id"])
+        by_title.setdefault(norm(a["title"]), []).append(a)
+
+    def in_d1(e: Entry) -> int | None:
+        """An album already in D1 with the entry's title and artist: the same artist first, else one written
+        differently that same_artist() allows."""
+        exact = by_name.get(name_key(e.artist, e.title))
+        if exact is not None:
+            return exact
+        return next((a["id"] for a in by_title.get(norm(e.title), []) if same_artist([a["artist"]], e.artist)), None)
+
     taken = set(on_list.values())  # albums already on the list: never put on it twice
     counts = Stats()
     pending: list[str] = []
     try:
         for i, e in enumerate(x for x in entries if x.key not in on_list):
-            album_id = by_name.get(name_key(e.artist, e.title))
+            album_id = in_d1(e)
             how = "already in D1"
             if album_id is None:
                 spotify = find(e)
@@ -360,6 +395,18 @@ def plan(
     return counts
 
 
+def reset_sql() -> list[str]:
+    """Take every entry off the list, and delete the albums only it held, unless rated or rating-imported.
+    (Deleting an album takes its list entry with it.)"""
+    return [
+        f"DELETE FROM albums WHERE id IN (SELECT album_id FROM album_lists WHERE list_id = {LIST_ID})"
+        f" AND NOT EXISTS (SELECT 1 FROM album_lists o WHERE o.album_id = albums.id AND o.list_id <> {LIST_ID})"
+        " AND NOT EXISTS (SELECT 1 FROM ratings r WHERE r.album_id = albums.id)"
+        " AND NOT EXISTS (SELECT 1 FROM rating_imports i WHERE i.album_id = albums.id);",
+        f"DELETE FROM album_lists WHERE list_id = {LIST_ID};",
+    ]
+
+
 def main() -> None:
     cid, secret = os.environ.get("SPOTIFY_CLIENT_ID"), os.environ.get("SPOTIFY_CLIENT_SECRET")
     if not (cid and secret):
@@ -371,6 +418,12 @@ def main() -> None:
     if len(entries) < MIN_ENTRIES:
         raise RuntimeError(f"only {len(entries)} albums read from the article; has its table changed?")
     print(f"{len(entries)} shortlisted albums, {min(years)} to {max(years)}", flush=True)
+
+    if os.environ.get("MERCURY_RESET") == "1":
+        if not preview_only():
+            raise RuntimeError("MERCURY_RESET only works with D1_PREVIEW_ONLY=1, on the preview database")
+        print("Resetting the Mercury list on albums-preview", flush=True)
+        d1_write(reset_sql())
 
     on_list = {
         r["key"]: r["albumId"]

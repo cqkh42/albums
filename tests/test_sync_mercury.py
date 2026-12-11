@@ -196,3 +196,56 @@ def test_plan_saves_what_it_has_when_spotify_stops(db: sqlite3.Connection) -> No
 
     run_plan(db, [Entry(2001, "A", "One", False), Entry(2002, "A", "Two", False)], find)
     assert [r[0] for r in albums_in(db)] == ["One"]
+
+
+def test_search_logs_what_spotify_offered_when_nothing_matches() -> None:
+    e = Entry(2015, "Slaves", "Are You Satisfied?", False)
+    asked: list[str] = []
+    logged: list[str] = []
+
+    def get(url: str) -> dict[str, Any]:
+        asked.append(url)
+        if len(asked) == 2:
+            raise sync_mercury.NotFound(url)
+        return {"albums": {"items": [spotify_album("x", "Are You Satisfied?", "Soft Play", "2015")]}}
+
+    assert search(get, e, logged.append) is None
+    assert len(asked) == 3  # artist and title, plain words, then the title alone
+    assert logged == [
+        "  no Spotify match for 2015 Slaves - Are You Satisfied?. Spotify offered:\n"
+        '    album:"Are You Satisfied?" artist:"Slaves": "Are You Satisfied?" by Soft Play (2015)\n'
+        "    Slaves Are You Satisfied?: not found\n"
+        '    album:"Are You Satisfied?": "Are You Satisfied?" by Soft Play (2015)'
+    ]
+
+
+def test_plan_reuses_an_album_whose_artist_is_written_differently(db: sqlite3.Connection) -> None:
+    run_sql(db, "INSERT INTO albums (id, spotify_id, title, artist) VALUES (5, 'forms1001', 'New Forms', 'Roni Size');")
+    asked: list[str] = []
+    run_plan(db, [Entry(1997, "Roni Size & Reprazent", "New Forms", True)], lambda e: asked.append(e.title))
+    assert asked == []  # matched in D1, without a search
+    assert [(r[0], r[1]) for r in albums_in(db)] == [("New Forms", "forms1001")]
+
+
+def test_plan_does_not_reuse_an_album_by_another_artist(db: sqlite3.Connection) -> None:
+    run_sql(db, "INSERT INTO albums (id, spotify_id, title, artist) VALUES (5, 'moby', 'Play', 'Moby');")
+    run_plan(db, [Entry(1995, "Joanna MacGregor", "Play", False)], lambda e: None)
+    assert [(r[0], r[1]) for r in albums_in(db)] == [("Play", None)]
+
+
+def test_reset_clears_the_list_and_the_albums_only_it_held(db: sqlite3.Connection) -> None:
+    run_sql(
+        db,
+        "INSERT INTO albums (id, spotify_id, title, artist) VALUES"
+        " (1, 'both', 'Dummy', 'Portishead'), (2, 'only', 'Connected', 'Stereo MCs'),"
+        " (3, 'rated', 'Rated', 'A'), (4, 'imported', 'Imported', 'B');"
+        "INSERT INTO album_lists (album_id, list_id) SELECT 1, id FROM lists WHERE slug = '1001albums';"
+        "INSERT INTO album_lists (album_id, list_id, external_id, year, winner)"
+        " SELECT a.id, l.id, 'k' || a.id, 1995, 0 FROM albums a, lists l WHERE l.slug = 'mercury';"
+        "INSERT INTO ratings (album_id, rating, favourite, rated_at) VALUES (3, 4, 0, '2026-01-01T00:00:00Z');"
+        "INSERT INTO rating_imports (album_id) VALUES (4);",
+    )
+    run_sql(db, "\n".join(sync_mercury.reset_sql()))
+    assert albums_in(db) == []
+    assert [r[0] for r in db.execute("SELECT id FROM albums ORDER BY id")] == [1, 3, 4]
+    assert db.execute("SELECT count(*) FROM album_lists").fetchone()[0] == 1  # Dummy, on 1001
