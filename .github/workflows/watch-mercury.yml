@@ -1,0 +1,40 @@
+name: Watch the Mercury Prize
+
+# On the 1st and 15th of each month: read the Mercury Prize website's shortlist page and, if it lists albums
+# data/mercury.json doesn't have, open an issue naming them (or update the one already open). The issue says how
+# to add them: draft_mercury.py, or the Draft Mercury Prize entries workflow. A failed run means the page
+# couldn't be read or changed shape; GitHub emails about that.
+
+on:
+  schedule:
+    - cron: "41 8 1,15 * *" # 08:41 UTC on the 1st and 15th
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Check the shortlist against data/mercury.json
+        id: check
+        run: echo "missing=$(python3 scripts/watch_mercury.py --body "$RUNNER_TEMP/body.md")" >> "$GITHUB_OUTPUT"
+
+      - name: Open or update the issue
+        if: steps.check.outputs.missing != '0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: "Mercury Prize: new shortlist albums to add"
+        run: |
+          number=$(gh api "repos/$GITHUB_REPOSITORY/issues?state=open&per_page=100" \
+            --jq "[.[] | select(.pull_request == null and .title == env.TITLE)][0].number // empty")
+          if [ -n "$number" ]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/$number" -F "body=@$RUNNER_TEMP/body.md" --jq .html_url
+          else
+            gh api "repos/$GITHUB_REPOSITORY/issues" -f "title=$TITLE" -F "body=@$RUNNER_TEMP/body.md" --jq .html_url
+          fi

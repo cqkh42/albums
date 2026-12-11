@@ -1,15 +1,15 @@
 name: Sync albums into D1
 
-# Weekly: apply any pending D1 migrations, then, straight against D1 (no files kept in the repo):
+# Weekly: apply any pending D1 migrations, then, straight against D1:
 #   - upsert albums and their 1001 stats from the 1001 API (new albums, changed details, albums leaving the pool),
-#   - add new Mercury Prize shortlists (from Wikipedia, matched on Spotify),
+#   - make the Mercury Prize list match data/mercury.json (Spotify asked only about ids D1 lacks),
 #   - copy in each 1001 rating once, for albums not rated on the site (a site rating always wins, and a
 #     rating cleared on the site stays cleared),
 #   - look up Wikipedia links for every album still missing one,
 #   - look up running times from Spotify for every album still missing one.
 # Every write goes to albums and then to albums-preview, the database pull request previews use. The page draws
 # its tiles from /api/albums, so new albums show without a redeploy.
-# A push to main that adds a migration only applies migrations.
+# A push to main that adds a migration applies migrations; one that changes data/mercury.json loads it too.
 #
 # Needs the repository secret CLOUDFLARE_API_TOKEN (an API token with Account > D1 > Edit)
 # and CLOUDFLARE_ACCOUNT_ID as a repository variable (or secret).
@@ -20,12 +20,12 @@ on:
   workflow_dispatch:
     inputs:
       reset_mercury:
-        description: "From a pull request's branch only: clear albums-preview's Mercury list and match it again"
+        description: "From a pull request's branch only: clear albums-preview's Mercury list and load it again"
         type: boolean
         default: false
   push:
     branches: [main]
-    paths: ["migrations/**"]
+    paths: ["migrations/**", "data/mercury.json"]
 
 permissions:
   contents: read
@@ -66,10 +66,9 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID || secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: python3 scripts/sync_sql.py
 
-      # Reads the shortlists off Wikipedia's Mercury Prize article and adds any not yet in D1, matched to
-      # Spotify by search. Needs the same Spotify secrets as the running times; skipped without them.
-      - name: Sync Mercury Prize shortlists
-        if: github.event_name != 'push'
+      # Makes the mercury list match data/mercury.json. Spotify (the same secrets as the running times) is
+      # asked only for the covers of Spotify ids not yet in D1; without it those albums wait for a later run.
+      - name: Sync Mercury Prize list
         timeout-minutes: 30
         continue-on-error: true
         env:
@@ -104,7 +103,7 @@ jobs:
         run: python3 scripts/fetch_durations.py
 
   # A manual run from a pull request's branch: apply that branch's migrations to albums-preview, then sync the
-  # 1001 albums and the Mercury Prize shortlists into it with that branch's scripts, so the branch's preview can
+  # 1001 albums and that branch's data/mercury.json into it with that branch's scripts, so the branch's preview can
   # show them. It never touches the live database.
   preview:
     if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'
@@ -133,7 +132,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID || secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: python3 scripts/sync_sql.py
 
-      - name: Sync Mercury Prize shortlists into albums-preview
+      - name: Sync Mercury Prize list into albums-preview
         timeout-minutes: 30
         env:
           D1_PREVIEW_ONLY: "1"

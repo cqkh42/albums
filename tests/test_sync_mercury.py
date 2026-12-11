@@ -1,4 +1,4 @@
-"""sync_mercury.py: reading the shortlists off Wikipedia, matching them to albums, and the SQL it writes."""
+"""sync_mercury.py: making D1's mercury list match data/mercury.json."""
 
 from __future__ import annotations
 
@@ -10,227 +10,169 @@ import pytest
 import sync_mercury
 from conftest import run_sql
 from fetch_durations import Stop
-from sync_mercury import Entry, plan, search, shortlists
+from mercury import Entry
 
-# The article's table, in the shapes Wikipedia uses: a list of nominees, <br>-separated ones, semicolons,
-# footnote markers, a red link, and a row that isn't a year.
-ARTICLE = """
-<table class="wikitable">
-<tr><th>Year</th><th>Winner</th><th>Shortlisted nominees</th><th>Image</th><th>Ref(s)</th></tr>
-<tr><td>1992 (1st)</td>
-  <td>Primal Scream - <i><a href="/wiki/Screamadelica" title="Screamadelica">Screamadelica</a></i><sup>[a]</sup></td>
-  <td><ul><li>Barry Adamson - <i><a href="/wiki/Soul_Murder">Soul Murder</a></i></li>
-      <li>Jah Wobble's Invaders of the Heart - <i>Rising Above Bedlam</i></li></ul></td>
-  <td></td><td><sup>[1]</sup></td></tr>
-<tr><th>1993 (2nd)</th>
-  <td>Suede - <i><a href="/wiki/Suede_(album)">Suede</a></i></td>
-  <td>Apache Indian - <i>No Reservations</i>;<br>
-    The Auteurs - <i><a href="/w/index.php?title=New_Wave&amp;redlink=1">New Wave</a></i>;
-    Stan Tracey - <i>Portraits Plus</i></td>
-  <td></td><td></td></tr>
-<tr><td>Notes</td><td colspan="4">Not a year</td></tr>
-</table>
-""".replace(" - ", " \u2013 ")
+SCREAM = "3Kkocxhs4Ek537j67DFNd7"
+SOUL = "6nbncGQ2UgjTW2cowOzvEW"
+TEXAS = "1aaaaaaaaaaaaaaaaaaaaa"
 
 
-def test_reads_winners_and_shortlists() -> None:
-    got = shortlists(ARTICLE)
-    assert [(e.year, e.artist, e.title, e.winner) for e in got] == [
-        (1992, "Primal Scream", "Screamadelica", True),
-        (1992, "Barry Adamson", "Soul Murder", False),
-        (1992, "Jah Wobble's Invaders of the Heart", "Rising Above Bedlam", False),
-        (1993, "Suede", "Suede", True),
-        (1993, "Apache Indian", "No Reservations", False),
-        (1993, "The Auteurs", "New Wave", False),
-        (1993, "Stan Tracey", "Portraits Plus", False),
-    ]
-
-
-def test_keeps_article_links_but_not_red_links() -> None:
-    got = {e.title: e.wikipedia_url for e in shortlists(ARTICLE)}
-    assert got["Screamadelica"] == "https://en.wikipedia.org/wiki/Screamadelica"
-    assert got["Suede"] == "https://en.wikipedia.org/wiki/Suede_(album)"
-    assert got["New Wave"] is None
-    assert got["Rising Above Bedlam"] is None
-
-
-def test_key_is_a_slug() -> None:
-    assert Entry(2024, "Barry Can't Swim", "When Will We Land?", False).key == "2024-barry-can-t-swim-when-will-we-land"
-    long = Entry(2001, "PJ Harvey", "Stories from the City, Stories from the Sea", True)
-    assert long.key == "2001-pj-harvey-stories-from-the-city-stories-from-the-sea"
-
-
-def test_same_ignores_editions_case_and_the() -> None:
-    assert sync_mercury.same("Different Class (Deluxe Edition)", "Different Class")
-    assert sync_mercury.same("OK Computer - 2017 Remaster", "OK Computer")
-    assert sync_mercury.same("The Auteurs", "Auteurs", artist=True)
-    assert sync_mercury.same("Florence + the Machine", "Florence and the Machine", artist=True)
-    assert sync_mercury.same("Beyoncé", "Beyonce", artist=True)
-
-
-def test_same_artist_is_lenient() -> None:
-    assert sync_mercury.same_artist(["Roni Size", "Reprazent"], "Roni Size & Reprazent")
-    assert sync_mercury.same_artist(["The London Suede"], "Suede")
-    assert sync_mercury.same_artist(["King Creosote", "Jon Hopkins"], "King Creosote & Jon Hopkins")
-    assert not sync_mercury.same_artist(["Blur"], "Suede")
-
-
-def test_symbol_titles_and_parts_match() -> None:
-    assert sync_mercury.same("÷", "÷ (Deluxe)")
-    assert not sync_mercury.same("÷", "x")
-    assert sync_mercury.same(
-        "Everything Not Saved Will Be Lost Pt. 1", "Everything Not Saved Will Be Lost \u2013 Part 1"
-    )
-
-
-def test_drops_a_withdrawn_note() -> None:
-    e = sync_mercury.entry(
-        ("Gorillaz \u2013 Gorillaz (nomination withdrawn at the request of the band)", None), 2001, False
-    )
-    assert e is not None and e.title == "Gorillaz"
-
-
-def spotify_album(sid: str, name: str, artist: str, year: str = "2024") -> dict[str, Any]:
+def spotify(sid: str, name: str = "x", year: str = "1992") -> dict[str, Any]:
     return {
         "id": sid,
         "name": name,
-        "artists": [{"name": artist}],
         "release_date": f"{year}-05-01",
         "images": [{"url": f"https://i.scdn.co/image/{sid}", "width": 640, "height": 640}],
     }
 
 
-def test_search_picks_the_matching_album_and_falls_back_to_a_plain_query() -> None:
-    e = Entry(2024, "English Teacher", "This Could Be Texas", True)
-    asked: list[str] = []
-
-    def get(url: str) -> dict[str, Any]:
-        asked.append(url)
-        if len(asked) == 1:
-            return {"albums": {"items": [spotify_album("x", "Something Else", "English Teacher")]}}
-        return {"albums": {"items": [spotify_album("y", "This Could Be Texas", "English Teacher")]}}
-
-    assert search(get, e)["id"] == "y"
-    assert len(asked) == 2
-
-
-def test_search_stops_when_spotify_fails() -> None:
-    with pytest.raises(Stop):
-        search(lambda url: None, Entry(2024, "A", "B", False))
-
-
-def albums_in(db: sqlite3.Connection) -> list[tuple]:
+def listed(db: sqlite3.Connection) -> list[tuple]:
+    """(external_id, album id, title, spotify id, winner, wikipedia link) for each entry on the list."""
     return db.execute(
-        "SELECT a.title, a.spotify_id, a.year, al.year, al.winner, al.external_id, a.wikipedia_url FROM albums a"
+        "SELECT al.external_id, a.id, a.title, a.spotify_id, al.winner, a.wikipedia_url FROM albums a"
         " JOIN album_lists al ON al.album_id = a.id JOIN lists l ON l.id = al.list_id"
-        " WHERE l.slug = 'mercury' ORDER BY al.year, a.title"
+        " WHERE l.slug = 'mercury' ORDER BY al.external_id"
     ).fetchall()
 
 
-def run_plan(db: sqlite3.Connection, entries: list[Entry], find) -> Any:
+def sync(db: sqlite3.Connection, entries: list[Entry], spotify_album=None) -> Any:
     rows = db.execute("SELECT id, spotify_id, title, artist FROM albums")
     albums = [dict(zip(("id", "spotifyId", "title", "artist"), r, strict=True)) for r in rows]
     mercury = "(SELECT id FROM lists WHERE slug = 'mercury')"
     on_list = dict(db.execute(f"SELECT external_id, album_id FROM album_lists WHERE list_id = {mercury}"))
-    return plan(entries, albums, on_list, find, lambda sql: run_sql(db, "\n".join(sql)))
+    statements, counts = sync_mercury.plan(entries, albums, on_list, spotify_album)
+    run_sql(db, "\n".join(statements))
+    return counts
 
 
-def test_plan_reuses_albums_adds_new_ones_and_is_rerunnable(db: sqlite3.Connection) -> None:
+@pytest.fixture
+def seeded(db: sqlite3.Connection) -> sqlite3.Connection:
+    """Screamadelica already in D1 as a 1001 album."""
     run_sql(
         db,
-        "INSERT INTO albums (id, spotify_id, title, artist) VALUES"
-        " (7, 'scream1001', 'Screamadelica', 'Primal Scream'), (8, 'texas', 'Texas (2024 Remaster)', 'Someone');",
+        f"INSERT INTO albums (id, spotify_id, title, artist) VALUES (7, '{SCREAM}', 'Screamadelica', 'Primal Scream');"
+        "INSERT INTO album_lists (album_id, list_id) SELECT 7, id FROM lists WHERE slug = '1001albums';",
     )
+    return db
+
+
+def test_loads_the_file_reusing_albums_and_fetching_only_new_ids(seeded: sqlite3.Connection) -> None:
     entries = [
-        Entry(1992, "Primal Scream", "Screamadelica", True, "https://en.wikipedia.org/wiki/Screamadelica"),
-        Entry(1992, "Barry Adamson", "Soul Murder", False),
+        Entry(1992, "Primal Scream", "Screamadelica", True, "https://en.wikipedia.org/wiki/Screamadelica", SCREAM),
+        Entry(1992, "Barry Adamson", "Soul Murder", False, None, SOUL),
         Entry(1993, "Stan Tracey", "Portraits Plus", False),
-        Entry(2024, "English Teacher", "This Could Be Texas", True),
     ]
-    found = {
-        "Soul Murder": spotify_album("soul", "Soul Murder (Remastered)", "Barry Adamson", "1992"),
-        "This Could Be Texas": {"id": "texas"},  # an album already in D1 under this Spotify id
-    }
     asked: list[str] = []
 
-    def find(e: Entry):
-        asked.append(e.title)
-        return found.get(e.title)
+    def fetch(sid: str) -> dict[str, Any]:
+        asked.append(sid)
+        return spotify(sid, "Soul Murder (Remastered)")
 
-    run_plan(db, entries, find)
-    assert asked == ["Soul Murder", "Portraits Plus", "This Could Be Texas"]  # Screamadelica matched by name
-    assert albums_in(db) == [
-        (
-            "Screamadelica",
-            "scream1001",
-            None,
-            1992,
-            1,
-            "1992-primal-scream-screamadelica",
-            "https://en.wikipedia.org/wiki/Screamadelica",
-        ),
-        ("Soul Murder", "soul", 1992, 1992, 0, "1992-barry-adamson-soul-murder", None),
-        ("Portraits Plus", None, None, 1993, 0, "1993-stan-tracey-portraits-plus", None),
-        ("Texas (2024 Remaster)", "texas", None, 2024, 1, "2024-english-teacher-this-could-be-texas", None),
+    sync(seeded, entries, fetch)
+    assert asked == [SOUL]  # Screamadelica's id is already in D1
+    rows = listed(seeded)
+    assert [(r[0], r[2], r[3], r[4], r[5]) for r in rows] == [
+        ("1992-barry-adamson-soul-murder", "Soul Murder", SOUL, 0, None),
+        ("1992-primal-scream-screamadelica", "Screamadelica", SCREAM, 1, "https://en.wikipedia.org/wiki/Screamadelica"),
+        ("1993-stan-tracey-portraits-plus", "Portraits Plus", None, 0, None),
     ]
-    assert db.execute("SELECT covers FROM albums WHERE spotify_id = 'soul'").fetchone()[0].startswith('[{"url"')
+    assert rows[1][1] == 7  # the 1001 album: one tile
+    assert seeded.execute(f"SELECT year, covers FROM albums WHERE spotify_id = '{SOUL}'").fetchone()[0] == 1992
 
-    # A second run finds nothing new to do.
+    # Run again: nothing to fetch, nothing changes.
     asked.clear()
-    run_plan(db, entries, find)
-    assert asked == []
-    assert len(albums_in(db)) == 4
+    sync(seeded, entries, fetch)
+    assert asked == [] and listed(seeded) == rows
 
 
-def test_plan_never_puts_one_album_on_the_list_twice(db: sqlite3.Connection) -> None:
-    entries = [Entry(2001, "A", "One", False), Entry(2002, "A", "Two", False)]
-    run_plan(db, entries, lambda e: spotify_album("same", e.title, "A"))
-    assert [r[0] for r in albums_in(db)] == ["One"]
+def test_without_spotify_an_entry_with_a_new_id_waits(seeded: sqlite3.Connection) -> None:
+    counts = sync(seeded, [Entry(1992, "Barry Adamson", "Soul Murder", False, None, SOUL)], None)
+    assert listed(seeded) == [] and counts["waiting: needs the Spotify variables"] == 1
 
 
-def test_plan_saves_what_it_has_when_spotify_stops(db: sqlite3.Connection) -> None:
-    def find(e: Entry):
-        if e.title == "Two":
-            raise Stop("429")
-        return spotify_album(e.title.lower(), e.title, "A")
+def test_an_id_added_to_the_file_goes_to_the_coverless_album_keeping_its_rating(db: sqlite3.Connection) -> None:
+    e = Entry(2010, "Paul Weller", "Wake Up the Nation", False)
+    sync(db, [e])
+    (_, album, _, sid, _, _) = listed(db)[0]
+    assert sid is None
+    run_sql(
+        db,
+        f"INSERT INTO ratings (album_id, rating, favourite, rated_at) VALUES ({album}, 4, 0, '2026-01-01T00:00:00Z');",
+    )
 
-    run_plan(db, [Entry(2001, "A", "One", False), Entry(2002, "A", "Two", False)], find)
-    assert [r[0] for r in albums_in(db)] == ["One"]
-
-
-def test_search_logs_what_spotify_offered_when_nothing_matches() -> None:
-    e = Entry(2015, "Slaves", "Are You Satisfied?", False)
-    asked: list[str] = []
-    logged: list[str] = []
-
-    def get(url: str) -> dict[str, Any]:
-        asked.append(url)
-        if len(asked) == 2:
-            raise sync_mercury.NotFound(url)
-        return {"albums": {"items": [spotify_album("x", "Are You Satisfied?", "Soft Play", "2015")]}}
-
-    assert search(get, e, logged.append) is None
-    assert len(asked) == 3  # artist and title, plain words, then the title alone
-    assert logged == [
-        "  no Spotify match for 2015 Slaves - Are You Satisfied?. Spotify offered:\n"
-        '    album:"Are You Satisfied?" artist:"Slaves": "Are You Satisfied?" by Soft Play (2015)\n'
-        "    Slaves Are You Satisfied?: not found\n"
-        '    album:"Are You Satisfied?": "Are You Satisfied?" by Soft Play (2015)'
-    ]
+    sync(db, [Entry(2010, "Paul Weller", "Wake Up the Nation", False, None, "2N9WtsnBfmniGgGrUJpUUK")], spotify)
+    assert [(r[1], r[3]) for r in listed(db)] == [(album, "2N9WtsnBfmniGgGrUJpUUK")]
+    assert db.execute(f"SELECT covers FROM albums WHERE id = {album}").fetchone()[0].startswith('[{"url"')
+    assert db.execute("SELECT count(*) FROM ratings").fetchone()[0] == 1
 
 
-def test_plan_reuses_an_album_whose_artist_is_written_differently(db: sqlite3.Connection) -> None:
+def test_an_id_already_in_d1_moves_the_entry_and_drops_the_old_album(seeded: sqlite3.Connection) -> None:
+    sync(seeded, [Entry(1992, "Primal Scream", "Screamadelica (Live)", True)])  # no id, and the title differs
+    old = listed(seeded)[0][1]
+    assert old != 7
+
+    sync(seeded, [Entry(1992, "Primal Scream", "Screamadelica (Live)", True, None, SCREAM)])
+    assert [r[1] for r in listed(seeded)] == [7]
+    assert seeded.execute(f"SELECT count(*) FROM albums WHERE id = {old}").fetchone()[0] == 0
+
+
+def test_without_an_id_an_album_in_d1_is_reused_even_written_differently(db: sqlite3.Connection) -> None:
     run_sql(db, "INSERT INTO albums (id, spotify_id, title, artist) VALUES (5, 'forms1001', 'New Forms', 'Roni Size');")
-    asked: list[str] = []
-    run_plan(db, [Entry(1997, "Roni Size & Reprazent", "New Forms", True)], lambda e: asked.append(e.title))
-    assert asked == []  # matched in D1, without a search
-    assert [(r[0], r[1]) for r in albums_in(db)] == [("New Forms", "forms1001")]
+    sync(db, [Entry(1997, "Roni Size & Reprazent", "New Forms", True)])
+    assert [r[1] for r in listed(db)] == [5]
 
 
-def test_plan_does_not_reuse_an_album_by_another_artist(db: sqlite3.Connection) -> None:
+def test_without_an_id_another_artists_album_is_not_reused(db: sqlite3.Connection) -> None:
     run_sql(db, "INSERT INTO albums (id, spotify_id, title, artist) VALUES (5, 'moby', 'Play', 'Moby');")
-    run_plan(db, [Entry(1995, "Joanna MacGregor", "Play", False)], lambda e: None)
-    assert [(r[0], r[1]) for r in albums_in(db)] == [("Play", None)]
+    sync(db, [Entry(1995, "Joanna MacGregor", "Play", False)])
+    assert [r[1] for r in listed(db)] != [5] and len(listed(db)) == 1
+
+
+def test_an_entry_taken_out_of_the_file_leaves_the_list(seeded: sqlite3.Connection) -> None:
+    sync(
+        seeded,
+        [
+            Entry(1992, "Primal Scream", "Screamadelica", True, None, SCREAM),
+            Entry(1993, "Stan Tracey", "Portraits Plus", False),
+        ],
+    )
+    gone = next(r[1] for r in listed(seeded) if r[2] == "Portraits Plus")
+    counts = sync(seeded, [Entry(1992, "Primal Scream", "Screamadelica", True, None, SCREAM)])
+    assert [r[2] for r in listed(seeded)] == ["Screamadelica"] and counts["taken off the list"] == 1
+    assert seeded.execute(f"SELECT count(*) FROM albums WHERE id = {gone}").fetchone()[0] == 0
+    assert seeded.execute("SELECT count(*) FROM albums WHERE id = 7").fetchone()[0] == 1  # still on 1001
+
+
+def test_winners_follow_the_file(seeded: sqlite3.Connection) -> None:
+    sync(seeded, [Entry(1992, "Primal Scream", "Screamadelica", False, None, SCREAM)])
+    sync(seeded, [Entry(1992, "Primal Scream", "Screamadelica", True, None, SCREAM)])
+    assert listed(seeded)[0][4] == 1
+
+
+def test_two_entries_never_share_an_album(seeded: sqlite3.Connection) -> None:
+    counts = sync(
+        seeded,
+        [
+            Entry(1992, "Primal Scream", "Screamadelica", True, None, SCREAM),
+            Entry(1993, "Primal Scream", "Again", False, None, SCREAM),
+        ],
+    )
+    assert len(listed(seeded)) == 1 and counts["skipped: its album is another entry's"] == 1
+
+
+def test_a_spotify_id_spotify_does_not_know_is_skipped(db: sqlite3.Connection) -> None:
+    counts = sync(db, [Entry(1992, "A", "B", False, None, SOUL)], lambda sid: spotify("someotherid0000000000x"))
+    assert listed(db) == [] and counts["skipped: Spotify has no such album"] == 1
+
+
+def test_saves_what_it_has_when_spotify_stops(db: sqlite3.Connection) -> None:
+    def fetch(sid: str) -> dict[str, Any]:
+        if sid == TEXAS:
+            raise Stop("429")
+        return spotify(sid)
+
+    sync(db, [Entry(1992, "A", "One", False, None, SOUL), Entry(2024, "B", "Two", False, None, TEXAS)], fetch)
+    assert [r[2] for r in listed(db)] == ["One"]
 
 
 def test_reset_clears_the_list_and_the_albums_only_it_held(db: sqlite3.Connection) -> None:
@@ -246,6 +188,6 @@ def test_reset_clears_the_list_and_the_albums_only_it_held(db: sqlite3.Connectio
         "INSERT INTO rating_imports (album_id) VALUES (4);",
     )
     run_sql(db, "\n".join(sync_mercury.reset_sql()))
-    assert albums_in(db) == []
+    assert listed(db) == []
     assert [r[0] for r in db.execute("SELECT id FROM albums ORDER BY id")] == [1, 3, 4]
     assert db.execute("SELECT count(*) FROM album_lists").fetchone()[0] == 1  # Dummy, on 1001
