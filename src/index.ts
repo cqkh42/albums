@@ -151,6 +151,18 @@ const admin = new Hono<AppEnv>()
     return c.body(null, 204);
   });
 
+/** Where /login sends someone once they're in: the view they signed in from (?to=), kept on this site. */
+function returnTo(requestUrl: string, to: string | undefined) {
+  if (!to?.startsWith('/') || to.startsWith('//') || to.startsWith('/\\')) return '/';
+  try {
+    const here = new URL(requestUrl);
+    const there = new URL(to, here);
+    return there.origin === here.origin ? there.pathname + there.search + there.hash : '/';
+  } catch {
+    return '/';
+  }
+}
+
 const LOGIN_CSP = "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'";
 
 const app = new Hono<AppEnv>()
@@ -167,7 +179,7 @@ const app = new Hono<AppEnv>()
   // An Access-protected path: by the time a request gets here, Access has signed the user in.
   // Without a valid token, Access isn't covering /login, so say so instead of bouncing home silently.
   .get('/login', async (c) => {
-    if (await accessUser(c)) return c.redirect('/', 302);
+    if (await accessUser(c)) return c.redirect(returnTo(c.req.url, c.req.query('to')), 302);
     c.header('Content-Security-Policy', LOGIN_CSP);
     const host = new URL(c.req.url).host;
     return c.html(

@@ -557,7 +557,14 @@ async function start() {
     box.replaceChildren();
     // Visitors get a way in; once signed in there's nothing to show.
     const url = me && !me.canWrite && typeof me.loginUrl === 'string' && /^\/(?!\/)/.test(me.loginUrl) ? me.loginUrl : null;
-    if (url) box.append(el('a', { href: url, textContent: 'Sign in' }));
+    if (url) {
+      // Come back to this view (sort, filter, search, open card) after signing in, not a fresh one.
+      const a = el('a', { href: url, textContent: 'Sign in' });
+      const aim = () => { a.href = `${url}?to=${encodeURIComponent(viewUrl(location.hash))}`; };
+      aim();
+      for (const type of ['click', 'auxclick', 'contextmenu', 'focus']) a.addEventListener(type, aim);
+      box.append(a);
+    }
     box.hidden = !box.childElementCount;
   }
 

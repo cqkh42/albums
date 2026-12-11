@@ -163,6 +163,19 @@ describe('the rest of the Worker', () => {
     expect(res.status).toBe(503);
     expect(await res.text()).toContain('<code>localhost/login</code>');
   });
+  it('sends a signed-in visitor back to the view they signed in from, on this site only', async () => {
+    const go = async (to: string) => {
+      const res = await call(`/login?to=${encodeURIComponent(to)}`, { headers: await auth(), redirect: 'manual' });
+      expect(res.status).toBe(302);
+      return res.headers.get('location');
+    };
+    expect(await go('/?sort=rating&order=desc#album/x')).toBe('/?sort=rating&order=desc#album/x');
+    for (const bad of ['https://evil.example/', '//evil.example/', '/\\evil.example/', 'javascript:alert(1)']) {
+      expect(await go(bad)).toBe('/');
+    }
+    const plain = await call('/login', { headers: await auth(), redirect: 'manual' });
+    expect(plain.headers.get('location')).toBe('/');
+  });
   it('404s unknown API paths, including the retired /api/ratings', async () => {
     expect((await call('/api/ratings')).status).toBe(404);
     expect((await call('/api/nope')).status).toBe(404);
