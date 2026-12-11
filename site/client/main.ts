@@ -115,10 +115,12 @@ function tile(a: Album, slug: string) {
 
 /** The lists ticked in the Lists picker, in its order. */
 const pickedLists = () => listBoxes.filter(b => b.checked).map(b => b.value);
-/** The Lists button names what's picked, or "All lists" when nothing is. */
+/** Every list is ticked: the default, which shows every album. */
+const allLists = () => listBoxes.every(b => b.checked);
+/** The Lists button names what's ticked: "All lists", "No lists", or the lists themselves. */
 function drawLists() {
   const names = listBoxes.filter(b => b.checked).map(b => b.parentElement?.textContent?.trim() || b.value);
-  listValue.textContent = names.length ? names.join(', ') : 'All lists';
+  listValue.textContent = allLists() ? 'All lists' : names.length ? names.join(', ') : 'No lists';
   listButton.title = listValue.textContent;
 }
 
@@ -252,11 +254,10 @@ async function start() {
     return s;
   };
   function shows(li: HTMLElement) {
-    // Picked lists: an album shows if it's on any of them. None picked shows them all.
-    const picked = pickedLists();
-    if (picked.length) {
+    // Ticked lists: an album shows if it's on any of them. All are ticked to start with.
+    if (!allLists()) {
       const on = (li.dataset.lists || '').split(' ');
-      if (!picked.some(l => on.includes(l))) return false;
+      if (!pickedLists().some(l => on.includes(l))) return false;
     }
     const f = ratingsReady ? filter.value : 'all';
     if (f === 'rated' && !li.dataset.rating) return false;
@@ -476,7 +477,11 @@ async function start() {
       p.set('sort', sort.value);
       if (!ascending) p.set('order', 'desc');
     }
-    for (const l of pickedLists()) p.append('list', l);
+    // Left out while every list is ticked; ?list= alone means none are.
+    if (!allLists()) {
+      const picked = pickedLists();
+      if (picked.length) for (const l of picked) p.append('list', l); else p.set('list', '');
+    }
     if (filter.value !== 'all') p.set('show', filter.value);
     if (search.value.trim()) p.set('q', search.value.trim());
     const qs = p.toString();
@@ -504,8 +509,9 @@ async function start() {
     // Set every control, even to its default: browsers restore form values on reload.
     sort.value = [...sort.options].some(o => o.value === s) ? (s as string) : 'random';
     ascending = p.get('order') !== 'desc';
+    // No ?list= ticks every list; otherwise just the ones it names.
     const lists = new Set(p.getAll('list').flatMap(l => l.split(',')));
-    for (const b of listBoxes) b.checked = lists.has(b.value);
+    for (const b of listBoxes) b.checked = !p.has('list') || lists.has(b.value);
     drawLists();
     const show = p.get('show');
     filter.value = [...filter.options].some(o => o.value === show) ? (show as string) : 'all';

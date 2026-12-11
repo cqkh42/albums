@@ -22,7 +22,7 @@ const picture = '<rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="
   <div class:list={[field, 'flex-none']}><span class={label}>Order</span>
     <div class="segmented surface flex gap-0.5 p-[3px]" id="order" role="group" aria-label="Order"></div>
   </div>
-  {/* Lists: pick any number; none picked shows every album. The button opens a popover of checkboxes. */}
+  {/* Lists: all ticked to start with, showing every album; untick to narrow. The button opens a popover of checkboxes. */}
   <div class:list={[field, 'flex-[1_1_200px]']}><span class={label} id="list-label">Lists</span>
     <span class="relative block">
       <button type="button" id="list" class="lists-button surface" popovertarget="list-menu" aria-labelledby="list-label list-value">
@@ -31,9 +31,9 @@ const picture = '<rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="
       <svg class={chevron} width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
     </span>
     <fieldset id="list-menu" class="lists-menu" popover aria-label="Lists">
-      <label><input type="checkbox" value="1001albums"><span>1001 Albums</span></label>
-      <label><input type="checkbox" value="mercury"><span>Mercury Prize nominees</span></label>
-      <label><input type="checkbox" value="mercury-winners"><span>Mercury Prize winners</span></label>
+      <label><input type="checkbox" value="1001albums" checked><span>1001 Albums</span></label>
+      <label><input type="checkbox" value="mercury" checked><span>Mercury Prize nominees</span></label>
+      <label><input type="checkbox" value="mercury-winners" checked><span>Mercury Prize winners</span></label>
     </fieldset>
   </div>
   <label class:list={[field, 'filter flex-[1_1_160px]']} hidden><span class={label}>Show</span>
