@@ -30,7 +30,10 @@ const order = $('#order');
 const zoom = $<HTMLInputElement>('#zoom');
 const search = $<HTMLInputElement>('#q');
 const filter = $<HTMLSelectElement>('#filter');
-const listPick = $<HTMLSelectElement>('#list');
+const listButton = $<HTMLButtonElement>('#list');
+const listMenu = $('#list-menu');
+const listValue = $('#list-value');
+const listBoxes = [...listMenu.querySelectorAll<HTMLInputElement>('input[type=checkbox]')];
 const header = $('header');
 const empty = $('#empty');
 const dialog = $<HTMLDialogElement>('#card');
@@ -100,13 +103,23 @@ function tile(a: Album, slug: string) {
   const w = safeUrl(a.wikipediaUrl, WIKI);
   if (w) li.dataset.wiki = w; // the card's Wikipedia button uses it
   if (Number.isFinite(a.durationMs) && (a.durationMs as number) > 0) li.dataset.duration = String(a.durationMs);
-  // The lists it's on, for the List filter ("1001albums mercury mercury-winners"), and its Mercury year for the card.
+  // The lists it's on, for the Lists filter ("1001albums mercury mercury-winners") and the card's pills, and its
+  // Mercury Prize year.
   const on = Array.isArray(a.lists) ? a.lists.filter(l => l && typeof l.list === 'string') : [];
   const mercury = on.find(l => l.list === 'mercury');
   li.dataset.lists = [...on.map(l => l.list), mercury?.winner ? 'mercury-winners' : ''].filter(Boolean).join(' ');
   if (mercury && Number.isInteger(mercury.year)) li.dataset.mercury = String(mercury.year);
   if (mercury?.winner) li.dataset.winner = '1';
   return li;
+}
+
+/** The lists ticked in the Lists picker, in its order. */
+const pickedLists = () => listBoxes.filter(b => b.checked).map(b => b.value);
+/** The Lists button names what's picked, or "All lists" when nothing is. */
+function drawLists() {
+  const names = listBoxes.filter(b => b.checked).map(b => b.parentElement?.textContent?.trim() || b.value);
+  listValue.textContent = names.length ? names.join(', ') : 'All lists';
+  listButton.title = listValue.textContent;
 }
 
 async function start() {
@@ -239,7 +252,12 @@ async function start() {
     return s;
   };
   function shows(li: HTMLElement) {
-    if (listPick.value !== 'all' && !(li.dataset.lists || '').split(' ').includes(listPick.value)) return false;
+    // Picked lists: an album shows if it's on any of them. None picked shows them all.
+    const picked = pickedLists();
+    if (picked.length) {
+      const on = (li.dataset.lists || '').split(' ');
+      if (!picked.some(l => on.includes(l))) return false;
+    }
     const f = ratingsReady ? filter.value : 'all';
     if (f === 'rated' && !li.dataset.rating) return false;
     if (f === 'unrated' && li.dataset.rating) return false;
@@ -281,7 +299,20 @@ async function start() {
     syncUrl(true);
     order.querySelector<HTMLElement>(`[data-act="${act}"]`)?.focus();
   });
-  for (const s of [filter, listPick]) s.addEventListener('change', () => { applyVisibility(); setRove(firstTile()); window.scrollTo(0, 0); syncUrl(true); });
+  const refilter = () => { applyVisibility(); setRove(firstTile()); window.scrollTo(0, 0); syncUrl(true); };
+  filter.addEventListener('change', refilter);
+  listMenu.addEventListener('change', () => { drawLists(); refilter(); });
+
+  // The Lists popover opens under its button (it sits in the top layer, so it's placed by hand).
+  function placeListMenu() {
+    const r = listButton.getBoundingClientRect();
+    const w = Math.max(r.width, listMenu.offsetWidth);
+    listMenu.style.top = `${r.bottom + 6}px`;
+    listMenu.style.left = `${Math.max(8, Math.min(r.left, document.documentElement.clientWidth - w - 8))}px`;
+    listMenu.style.minWidth = `${r.width}px`;
+  }
+  listMenu.addEventListener('toggle', e => { if ((e as ToggleEvent).newState === 'open') placeListMenu(); });
+  for (const ev of ['resize', 'scroll']) addEventListener(ev, () => { if (listMenu.matches(':popover-open')) placeListMenu(); }, { passive: true });
 
   function setQuery(value: string) {
     const terms = plain(value).split(' ').filter(Boolean);
@@ -445,7 +476,7 @@ async function start() {
       p.set('sort', sort.value);
       if (!ascending) p.set('order', 'desc');
     }
-    if (listPick.value !== 'all') p.set('list', listPick.value);
+    for (const l of pickedLists()) p.append('list', l);
     if (filter.value !== 'all') p.set('show', filter.value);
     if (search.value.trim()) p.set('q', search.value.trim());
     const qs = p.toString();
@@ -473,8 +504,9 @@ async function start() {
     // Set every control, even to its default: browsers restore form values on reload.
     sort.value = [...sort.options].some(o => o.value === s) ? (s as string) : 'random';
     ascending = p.get('order') !== 'desc';
-    const list = p.get('list');
-    listPick.value = [...listPick.options].some(o => o.value === list) ? (list as string) : 'all';
+    const lists = new Set(p.getAll('list').flatMap(l => l.split(',')));
+    for (const b of listBoxes) b.checked = lists.has(b.value);
+    drawLists();
     const show = p.get('show');
     filter.value = [...filter.options].some(o => o.value === show) ? (show as string) : 'all';
     search.value = p.get('q') || '';
