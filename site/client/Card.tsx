@@ -38,10 +38,10 @@ function useCover(li: HTMLLIElement) {
 function listPills(d: DOMStringMap) {
   const on = (d.lists || '').split(' ');
   const mercury = `Mercury Prize${d.mercury ? ` ${d.mercury}` : ''}`;
-  const pills: { text: string; kind: string }[] = [];
-  if (on.includes('1001albums')) pills.push({ text: '1001 Albums', kind: 'p1001' });
-  if (d.winner) pills.push({ text: `${mercury} (Winner)`, kind: 'winner' });
-  else if (on.includes('mercury')) pills.push({ text: `${mercury} (Nominee)`, kind: 'nominee' });
+  const pills: string[] = [];
+  if (on.includes('1001albums')) pills.push('1001 Albums');
+  if (d.winner) pills.push(`${mercury} (Winner)`);
+  else if (on.includes('mercury')) pills.push(`${mercury} (Nominee)`);
   return pills;
 }
 
@@ -208,7 +208,7 @@ function Album({ li, dialog }: { li: HTMLLIElement; dialog: HTMLDialogElement })
 
         {pills.length > 0 && (
           <ul class="m-0 flex list-none flex-wrap gap-1.5 p-0" aria-label="On these lists">
-            {pills.map(p => <li key={p.text} class={`pill ${p.kind}`}>{p.kind === 'winner' && <Star size={12} />}{p.text}</li>)}
+            {pills.map(p => <li key={p} class="pill">{p}</li>)}
           </ul>
         )}
       </div>
