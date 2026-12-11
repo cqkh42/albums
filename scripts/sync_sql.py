@@ -19,7 +19,7 @@ The albums batch, in order:
 
 The ratings batch copies in each 1001 rating once: only for an album with no rating and no earlier import
 (rating_imports), then records the import. So a rating made on the site always wins, and a rating cleared on
-the site stays cleared.
+the site stays cleared. A favourite with no stars gets the 1001 stars and stays a favourite.
 
 Wikipedia links and running times are filled in afterwards, straight into D1, by fetch_links.py and
 fetch_durations.py.
@@ -278,7 +278,9 @@ def ratings_sql(ratings: Mapping[str, tuple[int, str]]) -> list[str]:
             "INSERT INTO ratings (album_id, rating, favourite, rated_at) "
             f"SELECT id, {q(rating)}, 0, {q(rated_at)} FROM albums WHERE spotify_id = {q(sid)} "
             "AND NOT EXISTS (SELECT 1 FROM rating_imports i WHERE i.album_id = albums.id) "
-            "ON CONFLICT (album_id) DO NOTHING;"
+            # A favourite with no stars has a row already: give it the stars, keep the flag.
+            "ON CONFLICT (album_id) DO UPDATE SET rating = excluded.rating, rated_at = excluded.rated_at "
+            "WHERE ratings.rating IS NULL;"
         )
     out.append("-- From now on each of these counts as imported, whether its rating was copied in or not.")
     out += [

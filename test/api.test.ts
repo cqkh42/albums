@@ -122,10 +122,41 @@ describe('PUT /api/admin/ratings/:albumId', () => {
     expect(fav.status).toBe(200);
     expect(await fav.json()).toMatchObject({ rating: 4, favourite: true, ratedAt: first.ratedAt });
   });
-  it('refuses favourite alone on an unrated album', async () => {
-    const res = await put('2', { favourite: true }, await auth());
-    expect(res.status).toBe(400);
+  it('favourites an unrated album, and drops the row when it stops being one', async () => {
+    const h = await auth();
+    const fav = await put('2', { favourite: true }, h);
+    expect(fav.status).toBe(200);
+    expect(await fav.json()).toEqual({ albumId: 2, spotifyId: 'sp2', rating: null, favourite: true, ratedAt: null });
+    const off = await put('2', { favourite: false }, h);
+    expect(await off.json()).toEqual({ albumId: 2, spotifyId: 'sp2', rating: null, favourite: false, ratedAt: null });
     expect(await env.DB.prepare('SELECT count(*) AS n FROM ratings').first('n')).toBe(0);
+  });
+  it('rates a favourite, keeping the flag and stamping rated_at', async () => {
+    const h = await auth();
+    await put('2', { favourite: true }, h);
+    const rated = await (await put('2', { rating: 3 }, h)).json<{ rating: number; favourite: boolean; ratedAt: string | null }>();
+    expect(rated).toMatchObject({ rating: 3, favourite: true });
+    expect(rated.ratedAt).toMatch(/^\d{4}-\d{2}-\d{2}T.*Z$/);
+  });
+  it('unfavouriting a rated album keeps its stars', async () => {
+    const h = await auth();
+    await put('1', { rating: 4, favourite: true }, h);
+    expect(await (await put('1', { favourite: false }, h)).json()).toMatchObject({ rating: 4, favourite: false });
+  });
+});
+
+describe('DELETE /api/admin/ratings/:albumId', () => {
+  const del = async (id: string) => call(`/api/admin/ratings/${id}`, { method: 'DELETE', headers: await auth() });
+  it('removes a rating that is not a favourite', async () => {
+    await put('1', { rating: 4 }, await auth());
+    expect((await del('1')).status).toBe(204);
+    expect(await env.DB.prepare('SELECT count(*) AS n FROM ratings').first('n')).toBe(0);
+  });
+  it('clears the stars of a favourite but keeps it a favourite', async () => {
+    await put('1', { rating: 4, favourite: true }, await auth());
+    expect((await del('1')).status).toBe(204);
+    const rows = await (await call('/api/albums')).json<Record<string, unknown>[]>();
+    expect(rows[0]).toMatchObject({ id: 1, rating: null, favourite: true, ratedAt: null });
   });
 });
 
@@ -143,7 +174,7 @@ describe('GET /api/albums', () => {
   });
   it('serves a cached copy until a write clears it', async () => {
     await call('/api/albums');
-    await env.DB.prepare('INSERT INTO ratings (album_id, rating) VALUES (2, 3)').run(); // behind the API's back
+    await env.DB.prepare("INSERT INTO ratings (album_id, rating, rated_at) VALUES (2, 3, '2025-01-01T00:00:00Z')").run(); // behind the API's back
     const stale = await (await call('/api/albums')).json<{ id: number; rating: number | null }[]>();
     expect(stale.find((r) => r.id === 2)?.rating).toBeNull();
     await put('1', { rating: 1 }, await auth());

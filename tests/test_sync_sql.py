@@ -71,8 +71,9 @@ def select(literal: str) -> Any:
 
 def rate_on_site(db: sqlite3.Connection, sid: str, stars: int) -> None:
     db.execute(
-        "INSERT INTO ratings (album_id, rating) VALUES (?, ?) ON CONFLICT (album_id) DO UPDATE SET rating = ?",
-        (album_id(db, sid), stars, stars),
+        "INSERT INTO ratings (album_id, rating, rated_at) VALUES (?, ?, ?) "
+        "ON CONFLICT (album_id) DO UPDATE SET rating = excluded.rating, rated_at = excluded.rated_at",
+        (album_id(db, sid), stars, "2025-01-01T00:00:00.000Z"),
     )
 
 
@@ -395,6 +396,22 @@ def test_cleared_rating_is_not_imported_again(db: sqlite3.Connection) -> None:
     assert counts(db)["rating_imports"] == 1
 
 
+def test_favourite_without_stars_gets_the_1001_rating_and_stays_a_favourite(db: sqlite3.Connection) -> None:
+    a = album(1)
+    sync(db, [a])
+    db.execute("INSERT INTO ratings (album_id, favourite) VALUES (?, 1)", (album_id(db, a["spotifyId"]),))
+    sync(db, [a], [history_entry(a, 4)])
+    assert row(db, "SELECT rating, favourite, rated_at FROM ratings") == (4, 1, "2024-03-11T04:15:13.965Z")
+
+
+def test_favourite_with_a_cleared_rating_is_not_rated_again(db: sqlite3.Connection) -> None:
+    a = album(1)
+    sync(db, [a], [history_entry(a, 3)])
+    db.execute("UPDATE ratings SET favourite = 1, rating = NULL, rated_at = NULL")  # stars cleared on the site
+    sync(db, [a], [history_entry(a, 3)])
+    assert row(db, "SELECT rating, favourite FROM ratings") == (None, 1)
+
+
 @pytest.mark.parametrize("value", ["did-not-listen", None, True, 3.0])
 def test_non_ratings_are_skipped(db: sqlite3.Connection, value: Any) -> None:
     a = album(1)
@@ -475,9 +492,28 @@ def test_migration_0004_backfills_imports_and_protects_rated_albums(bare_db: sql
         "INSERT INTO albums (spotify_id, title, artist, apple_music_url) VALUES "
         "('a', 'T', 'A', 'https://music.apple.com/album/1'), ('b', 'T', 'A', NULL)"
     )
-    conn.execute("INSERT INTO ratings (album_id, rating) VALUES (1, 4)")
+    conn.execute("INSERT INTO ratings (album_id, rating, rated_at) VALUES (1, 4, '2025-01-01T00:00:00.000Z')")
     apply_migration(conn, MIGRATIONS[4])
     assert conn.execute("SELECT album_id FROM rating_imports").fetchall() == [(1,)]
     assert conn.execute("SELECT count(apple_music_url) FROM albums").fetchone()[0] == 0
     with pytest.raises(sqlite3.IntegrityError):
         conn.execute("DELETE FROM albums WHERE id = 1")
+
+
+def test_migration_0005_keeps_ratings_and_allows_a_favourite_without_stars(bare_db: sqlite3.Connection) -> None:
+    conn = bare_db
+    for path in MIGRATIONS[:5]:
+        apply_migration(conn, path)
+    conn.execute(
+        "INSERT INTO albums (spotify_id, title, artist) VALUES ('a', 'T', 'A'), ('b', 'T', 'A'), ('c', 'T', 'A')"
+    )
+    conn.execute("INSERT INTO ratings (album_id, rating, favourite, rated_at) VALUES (1, 4, 1, '2025-01-01T00:00:00Z')")
+    apply_migration(conn, MIGRATIONS[5])
+    assert conn.execute("SELECT * FROM ratings").fetchall() == [(1, 4, 1, "2025-01-01T00:00:00Z")]
+    conn.execute("INSERT INTO ratings (album_id, favourite) VALUES (2, 1)")
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute("INSERT INTO ratings (album_id, favourite) VALUES (3, 0)")  # neither stars nor a favourite
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute("INSERT INTO ratings (album_id, rating) VALUES (3, 2)")  # stars with no date
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute("DELETE FROM albums WHERE id = 2")

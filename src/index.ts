@@ -1,5 +1,5 @@
 import { zValidator } from '@hono/zod-validator';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 import { type DrizzleD1Database, drizzle } from 'drizzle-orm/d1';
 import { Hono } from 'hono';
 import { html } from 'hono/html';
@@ -23,19 +23,21 @@ const invalid = (result: { success: boolean; error?: { issues: unknown[] } }) =>
   }
 };
 
-/** One album's rating as the API returns it. */
-const ratingOf = (db: DrizzleD1Database, albumId: number) =>
-  db
+/** One album's rating and favourite flag as the API returns them, or undefined for an unknown album. */
+const ratingOf = async (db: DrizzleD1Database, albumId: number) => {
+  const [row] = await db
     .select({
-      albumId: ratings.albumId,
+      albumId: albums.id,
       spotifyId: albums.spotifyId,
       rating: ratings.rating,
       favourite: ratings.favourite,
       ratedAt: ratings.ratedAt,
     })
-    .from(ratings)
-    .innerJoin(albums, eq(albums.id, ratings.albumId))
-    .where(eq(ratings.albumId, albumId));
+    .from(albums)
+    .leftJoin(ratings, eq(ratings.albumId, albums.id))
+    .where(eq(albums.id, albumId));
+  return row && { ...row, favourite: Boolean(row.favourite) };
+};
 
 /** The edge-cache key for one list's albums, independent of the query string the page used. */
 const albumsCacheKey = (requestUrl: string, slug: string) =>
@@ -103,50 +105,52 @@ const admin = new Hono<AppEnv>()
     if (c.res.ok) c.executionCtx.waitUntil(caches.default.delete(albumsCacheKey(c.req.url, DEFAULT_LIST)));
   })
   /**
-   * Rate an album, change its rating, or set its favourite flag. favourite is kept when left out, and
-   * favourite alone needs an existing rating. rated_at moves only when the stars change.
+   * Rate an album, change its rating, or set its favourite flag; either can be sent without the other, and
+   * whatever is left out is kept. rated_at moves only when the stars change.
    */
   .put('/ratings/:albumId', zValidator('param', albumIdParam, invalid), zValidator('json', ratingBody, invalid), async (c) => {
     const db = drizzle(c.env.DB);
     const { albumId } = c.req.valid('param');
     const { rating, favourite } = c.req.valid('json');
-
-    if (rating === undefined) {
-      const [, [row]] = await db.batch([
-        db.update(ratings).set({ favourite }).where(eq(ratings.albumId, albumId)),
-        ratingOf(db, albumId),
-      ]);
-      if (row) {
-        console.log(`${c.get('user')} set favourite=${favourite} on album ${albumId}`);
-        return c.json(row);
-      }
-      if (!(await albumExists(db, albumId))) return c.json({ error: 'No such album' }, 404);
-      return c.json({ error: 'Rate the album before marking it a favourite' }, 400);
-    }
-
     if (!(await albumExists(db, albumId))) return c.json({ error: 'No such album' }, 404);
-    const now = new Date().toISOString();
-    const [, [row]] = await db.batch([
-      db
+
+    if (rating !== undefined) {
+      await db
         .insert(ratings)
-        .values({ albumId, rating, favourite: favourite ?? false, ratedAt: now })
+        .values({ albumId, rating, favourite: favourite ?? false, ratedAt: new Date().toISOString() })
         .onConflictDoUpdate({
           target: ratings.albumId,
           set: {
             rating: sql`excluded.rating`,
             favourite: favourite === undefined ? sql`${ratings.favourite}` : sql`excluded.favourite`,
-            ratedAt: sql`CASE WHEN ${ratings.rating} = excluded.rating THEN ${ratings.ratedAt} ELSE excluded.rated_at END`,
+            ratedAt: sql`CASE WHEN ${ratings.rating} IS excluded.rating THEN ${ratings.ratedAt} ELSE excluded.rated_at END`,
           },
-        }),
-      ratingOf(db, albumId),
-    ]);
-    console.log(`${c.get('user')} rated album ${albumId}: ${rating}${favourite === undefined ? '' : `, favourite=${favourite}`}`);
-    return c.json(row);
+        });
+    } else if (favourite) {
+      await db
+        .insert(ratings)
+        .values({ albumId, rating: null, favourite: true, ratedAt: null })
+        .onConflictDoUpdate({ target: ratings.albumId, set: { favourite: true } });
+    } else {
+      // An album with no stars keeps no row once it stops being a favourite.
+      await db.batch([
+        db.delete(ratings).where(and(eq(ratings.albumId, albumId), isNull(ratings.rating))),
+        db.update(ratings).set({ favourite: false }).where(eq(ratings.albumId, albumId)),
+      ]);
+    }
+    const parts = [rating !== undefined && `rating=${rating}`, favourite !== undefined && `favourite=${favourite}`];
+    console.log(`${c.get('user')} set ${parts.filter(Boolean).join(', ')} on album ${albumId}`);
+    return c.json(await ratingOf(db, albumId));
   })
 
+  /** Clear an album's stars. A favourite stays a favourite. */
   .delete('/ratings/:albumId', zValidator('param', albumIdParam, invalid), async (c) => {
+    const db = drizzle(c.env.DB);
     const { albumId } = c.req.valid('param');
-    await drizzle(c.env.DB).delete(ratings).where(eq(ratings.albumId, albumId));
+    await db.batch([
+      db.delete(ratings).where(and(eq(ratings.albumId, albumId), eq(ratings.favourite, false))),
+      db.update(ratings).set({ rating: null, ratedAt: null }).where(eq(ratings.albumId, albumId)),
+    ]);
     console.log(`${c.get('user')} cleared the rating on album ${albumId}`);
     return c.body(null, 204);
   });

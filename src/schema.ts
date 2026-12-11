@@ -76,20 +76,27 @@ export const albumLists = sqliteTable(
   ],
 );
 
-/** Jack's rating: at most one per album, whole stars 1 to 5, plus a favourite flag. */
+/**
+ * Jack's rating and favourite flag: at most one row per album. Either can be set without the other: a row
+ * holds stars (1 to 5, with the time they were set), a favourite, or both, never neither.
+ */
 export const ratings = sqliteTable(
   'ratings',
   {
     // RESTRICT: a rating is never deleted as a side effect of deleting or rebuilding its album.
     albumId: integer('album_id').primaryKey().references(() => albums.id, { onDelete: 'restrict' }),
-    rating: integer('rating').notNull(),
+    // NULL when the album is a favourite but has no stars.
+    rating: integer('rating'),
     favourite: integer('favourite', { mode: 'boolean' }).notNull().default(false),
-    ratedAt: text('rated_at').notNull().default(sql`(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`),
+    // When the stars were last changed; NULL exactly when rating is.
+    ratedAt: text('rated_at'),
   },
   (t) => [
-    check('ratings_rating_range', sql`${t.rating} BETWEEN 1 AND 5`),
+    check('ratings_rating_range', sql`${t.rating} IS NULL OR ${t.rating} BETWEEN 1 AND 5`),
     check('ratings_favourite_bool', sql`${t.favourite} IN (0, 1)`),
-    check('ratings_rated_at_iso', sql`${t.ratedAt} GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T*Z'`),
+    check('ratings_rated_at_iso', sql`${t.ratedAt} IS NULL OR ${t.ratedAt} GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T*Z'`),
+    check('ratings_rated_at_with_rating', sql`(${t.rating} IS NULL) = (${t.ratedAt} IS NULL)`),
+    check('ratings_not_empty', sql`${t.rating} IS NOT NULL OR ${t.favourite} = 1`),
   ],
 );
 

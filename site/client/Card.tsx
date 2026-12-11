@@ -162,9 +162,9 @@ function Album({ li, dialog }: { li: HTMLLIElement; dialog: HTMLDialogElement })
                 <p class="m-0 text-muted">Not rated yet</p>
               )}
               {edit ? (
-                <button type="button" class={`${iconButton} ${r.favourite ? 'text-fav' : 'text-off'} enabled:hover:bg-control enabled:active:scale-90 disabled:cursor-default disabled:opacity-60`}
-                  aria-pressed={r.favourite} aria-label="Favourite" disabled={!r.rating} title={r.rating ? 'Favourite' : 'Rate it first to favourite it'}
-                  onClick={() => r.rating && change(li, { ...r, favourite: !r.favourite })}>
+                <button type="button" class={`${iconButton} ${r.favourite ? 'text-fav' : 'text-off'} hover:bg-control active:scale-90`}
+                  aria-pressed={r.favourite} aria-label="Favourite" title="Favourite"
+                  onClick={() => change(li, { ...r, favourite: !r.favourite })}>
                   <Heart />
                 </button>
               ) : r.favourite && (
@@ -185,7 +185,7 @@ function Album({ li, dialog }: { li: HTMLLIElement; dialog: HTMLDialogElement })
               <span class="flex items-baseline gap-2.5 whitespace-nowrap text-text">
                 <span>Clear rating?</span>
                 <button type="button" class={`${linkish} text-text hover:text-error`}
-                  onClick={() => { endConfirm(false); change(li, null); dialog.focus(); }}>Yes</button>
+                  onClick={() => { endConfirm(false); change(li, { ...r, rating: 0, ratedAt: null }); dialog.focus(); }}>Yes</button>
                 <button type="button" class={linkish} ref={cancelRef} onClick={() => endConfirm(true)}>Cancel</button>
               </span>
             ) : (
