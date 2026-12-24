@@ -12,15 +12,19 @@ export const current = signal<HTMLLIElement | null>(null);
 export const api = signal<'loading' | 'ok' | 'failed'>('loading');
 /** Whether this visitor can rate (signed in through Cloudflare Access). */
 export const canWrite = signal(false);
+/** Where to sign in, or null until /api/me has said (or if sign-in isn't set up). */
+export const loginUrl = signal<string | null>(null);
+/** The sign-in link that comes back to `view`, a path on this site. */
+export const signInTo = (view: string) => `${loginUrl.value}?to=${encodeURIComponent(view)}`;
 /** Bumped whenever any tile's rating changes, so the card redraws. */
 export const version = signal(0);
 /** The line under the stars: "Saved", or why a save failed. */
-export const note = signal<{ text: string; kind?: 'ok' | 'err'; fading?: boolean }>({ text: '' });
+export const note = signal<{ text: string; kind?: 'ok' | 'err'; fading?: boolean; signIn?: boolean }>({ text: '' });
 
 let noteTimer = 0;
-export function say(text: string, kind?: 'ok' | 'err') {
+export function say(text: string, kind?: 'ok' | 'err', signIn = false) {
   clearTimeout(noteTimer);
-  note.value = { text, kind };
+  note.value = { text, kind, signIn };
   // A quiet "Saved" that fades away on its own.
   if (kind === 'ok') {
     noteTimer = window.setTimeout(() => {
@@ -67,7 +71,7 @@ function paint(li: HTMLElement) {
 // A change made while a request is out is sent when it returns. The screen shows the latest
 // change; if a save fails and nothing newer has been asked for, it goes back to what the server
 // last confirmed.
-interface Saves { confirmed: Rating; seq: number; busy: boolean }
+interface Saves { confirmed: Rating; seq: number; busy: boolean; endedAt: number }
 const saves = new Map<string, Saves>();
 let afterChange = () => {};
 /** What to run when any rating changes (the grid refilters and moves its divider). */
@@ -78,7 +82,7 @@ export function change(li: HTMLElement, next: Rating | null) {
   if (!id) return;
   let s = saves.get(id);
   if (!s) {
-    s = { confirmed: readLocal(li), seq: 0, busy: false };
+    s = { confirmed: readLocal(li), seq: 0, busy: false, endedAt: 0 };
     saves.set(id, s);
   }
   s.seq++;
@@ -88,6 +92,29 @@ export function change(li: HTMLElement, next: Rating | null) {
   });
   afterChange();
   flush(li, s);
+}
+
+/** Whether any change is still on its way to the server. */
+export const saving = () => [...saves.values()].some(s => s.busy);
+
+/**
+ * Take in ratings fetched again from the server, which may be as old as `asOf`. An album being saved, or
+ * saved since then, keeps what it has: the fetched copy could predate the save.
+ */
+export function refresh(fetched: Iterable<[HTMLElement, Rating]>, asOf: number) {
+  let changed = false;
+  batch(() => {
+    for (const [li, r] of fetched) {
+      const s = saves.get(li.dataset.id || '');
+      if (s && (s.busy || s.endedAt >= asOf)) continue;
+      if (s) s.confirmed = r;
+      const have = readLocal(li);
+      if (have.rating === r.rating && have.favourite === r.favourite && have.ratedAt === r.ratedAt) continue;
+      setLocal(li, r);
+      changed = true;
+    }
+  });
+  if (changed) afterChange();
 }
 
 type Request = { method: 'DELETE' } | { method: 'PUT'; body: Partial<Pick<Rating, 'rating' | 'favourite'>> };
@@ -103,6 +130,7 @@ function request(want: Rating, have: Rating): Request | null {
 }
 
 class SaveError extends Error {}
+class SignedOut extends SaveError {}
 async function send(id: string, req: Request, have: Rating): Promise<Rating> {
   const body = req.method === 'PUT' ? req.body : null;
   const res = await fetch(`/api/admin/ratings/${encodeURIComponent(id)}`, {
@@ -113,7 +141,7 @@ async function send(id: string, req: Request, have: Rating): Promise<Rating> {
     redirect: 'manual',
   });
   if (res.type === 'opaqueredirect' || res.status === 401 || res.status === 403) {
-    throw new SaveError('Your sign-in has expired: reload the page and sign in again.');
+    throw new SignedOut('Your sign-in has expired.');
   }
   if (!res.ok) {
     const detail = await res.json().catch(() => ({}));
@@ -145,12 +173,13 @@ async function flush(li: HTMLElement, s: Saves) {
     quiet = s.seq === seq ? quiet + 1 : 0;
   }
   s.busy = false;
+  s.endedAt = Date.now();
   // Show what the server holds: its timestamps on success, the last confirmed value on failure.
   setLocal(li, s.confirmed);
   afterChange();
   if (li !== current.value) return;
   if (error) {
     say(error instanceof SaveError ? `Couldn't save. ${error.message.replace(/\.?$/, '.')}`
-      : "Couldn't save. Check your connection, or reload the page and sign in again.", 'err');
+      : "Couldn't save. Check your connection and try again.", 'err', error instanceof SignedOut);
   } else say('Saved', 'ok');
 }

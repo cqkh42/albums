@@ -9,6 +9,7 @@ A grid of every album cover in the [1001 Albums Generator](https://1001albumsgen
   - `client/main.ts`: draws the tiles from `/api/albums`, so the page needs no rebuild when the albums change; sorting, search, zoom, keyboard moves and the URL.
   - `client/Card.tsx`: the album card, a [Preact](https://preactjs.com) component; `client/ratings.ts` holds the ratings and saves changes.
   - `styles/global.css`: colours and fonts (Tailwind's `@theme`), and the few styles utilities can't express.
+  - `public/manifest.webmanifest` and `public/icons/`: let the site be added to a phone's home screen as an app (on iPhone, Share → Add to Home Screen; the icon there is `assets/apple-touch-icon.png`). There is no service worker, so it needs a connection.
   - `public/_headers`: the CSP, `nosniff`, and caching. The CSP allows no inline script or style, so the page uses no Astro islands: `main.ts` mounts the card itself.
 - `src/`: the Worker. [Hono](https://hono.dev) serves `/api/*` and `/login`; everything else is the static grid.
   - `schema.ts`: the D1 tables, defined with [Drizzle](https://orm.drizzle.team). The single source of truth for the database.

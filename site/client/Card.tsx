@@ -2,7 +2,7 @@
 // read-only otherwise). It draws whatever tile `current` holds; the page's script opens and closes
 // the <dialog> it lives in, and handles the URL and stepping between albums.
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { api, canWrite, change, current, note, readLocal, version } from './ratings';
+import { api, canWrite, change, current, loginUrl, note, readLocal, signInTo, version } from './ratings';
 import { longDate, minutes } from './util';
 
 const Star = ({ size, class: cls }: { size: number; class?: string }) => (
@@ -176,7 +176,13 @@ function Album({ li, dialog }: { li: HTMLLIElement; dialog: HTMLDialogElement })
         )}
 
         {/* Always in the page, so screen readers hear "Saved" and errors as they appear. */}
-        <p class={`-mt-1 mb-0 text-[12.5px] transition-opacity duration-300 empty:hidden ${n?.kind === 'err' ? 'font-medium text-error' : 'text-muted'} ${n && 'fading' in n && n.fading ? 'opacity-0' : ''}`} aria-live="polite">{n?.text}</p>
+        <p class={`-mt-1 mb-0 text-[12.5px] transition-opacity duration-300 empty:hidden ${n?.kind === 'err' ? 'font-medium text-error' : 'text-muted'} ${n && 'fading' in n && n.fading ? 'opacity-0' : ''}`} aria-live="polite">
+          {n?.text}
+          {n && 'signIn' in n && n.signIn && loginUrl.value && (
+            // A home screen app has no reload button, so the way back in is right here.
+            <>{' '}<a class="text-text underline" href={signInTo(location.pathname + location.search + location.hash)}>Sign in</a></>
+          )}
+        </p>
 
         <div class="flex min-h-5 items-center justify-between gap-3 text-[13px]">
           <div>
