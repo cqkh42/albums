@@ -38,9 +38,17 @@ const baseTitle = document.title;
 
 const collator = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
 // Ignore leading punctuation ("...And Justice For All") and, for artists, a leading "The ".
+// Remembered, because a sort asks for each one many times over and they never change.
+const keys: Record<string, Map<HTMLElement, string>> = {};
 const key = (li: HTMLElement, k: string) => {
-  const v = (li.dataset[k] || '').replace(/^[^\p{L}\p{N}]+/u, '');
-  return k === 'artist' ? v.replace(/^the\s+/i, '') : v;
+  keys[k] ??= new Map();
+  let v = keys[k].get(li);
+  if (v === undefined) {
+    v = (li.dataset[k] || '').replace(/^[^\p{L}\p{N}]+/u, '');
+    if (k === 'artist') v = v.replace(/^the\s+/i, '');
+    keys[k].set(li, v);
+  }
+  return v;
 };
 
 /* ---------- Tiles ---------- */
@@ -198,8 +206,9 @@ async function start() {
     if (k === 'length') {
       // Albums without a known length always go last.
       const byArtist = compare('artist');
+      const lengths = new Map<HTMLElement, number>(tiles.map(li => [li, +(li.dataset.duration || 0)]));
       return (a, b) => {
-        const la = +(a.dataset.duration || 0), lb = +(b.dataset.duration || 0);
+        const la = lengths.get(a) as number, lb = lengths.get(b) as number;
         if (la !== lb) return !la ? 1 : !lb ? -1 : ascending ? la - lb : lb - la;
         return byArtist(a, b);
       };
@@ -208,8 +217,9 @@ async function start() {
       // Unrated albums always go last; favourites lead within each star count, and among the unrated.
       const byArtist = compare('artist');
       const score = (li: HTMLElement) => li.dataset.rating ? +li.dataset.rating * 2 + (li.dataset.fav ? 1 : 0) : li.dataset.fav ? -1 : -2;
+      const scores = new Map<HTMLElement, number>(tiles.map(li => [li, score(li)]));
       return (a, b) => {
-        const sa = score(a), sb = score(b);
+        const sa = scores.get(a) as number, sb = scores.get(b) as number;
         if (sa !== sb) return sa < 0 && sb < 0 ? sb - sa : sa < 0 ? 1 : sb < 0 ? -1 : ascending ? sb - sa : sa - sb;
         return byArtist(a, b);
       };
@@ -247,19 +257,54 @@ async function start() {
   // so it's kept out of the list's items for screen readers.
   const divider = el('li', { className: 'divider' });
   divider.setAttribute('role', 'none');
-  function placeDivider() {
-    divider.remove();
-    if (sort.value !== 'rating' || !ratingsReady) return;
-    const shown = tiles.filter(li => !li.hidden);
+  // The tile it goes before (having set its text), or null when it isn't needed.
+  function dividerSpot() {
+    if (sort.value !== 'rating' || !ratingsReady) return null;
+    const shown = ordered.filter(li => !li.hidden);
     const unrated = shown.filter(li => !li.dataset.rating);
-    if (!unrated.length || unrated.length === shown.length) return;
-    // The first unrated tile in grid order (tiles[] is in page order, not grid order).
-    let first: Element | null = null;
-    for (const li of grid.children as HTMLCollectionOf<HTMLLIElement>) {
-      if (!li.hidden && li !== divider && !li.dataset.rating) { first = li; break; }
-    }
+    if (!unrated.length || unrated.length === shown.length) return null;
     divider.textContent = `Not rated yet · ${unrated.length}`;
-    grid.insertBefore(divider, first);
+    return unrated[0];
+  }
+  function placeDivider() {
+    settle();
+    divider.remove();
+    const spot = dividerSpot();
+    if (spot) grid.insertBefore(divider, spot);
+  }
+
+  // Putting all 1,101 tiles in a new order takes a phone long enough to feel stuck. So lay() puts in
+  // the ones that fill the screen, and adds the rest a few at a time once those have been painted.
+  // Anything that needs the whole grid calls settle() first, which adds whatever is left at once.
+  let ordered = tiles; // in grid order, unlike tiles, which is in page order
+  let waiting: HTMLElement[] = [];
+  let layFrame = 0;
+  let layTimer = 0;
+  function settle() {
+    cancelAnimationFrame(layFrame);
+    clearTimeout(layTimer);
+    if (waiting.length) grid.append(...waiting);
+    waiting = [];
+  }
+  function lay(nodes: HTMLElement[]) {
+    cancelAnimationFrame(layFrame);
+    clearTimeout(layTimer);
+    // Two screens' worth, not counting hidden tiles.
+    let room = cols * (Math.ceil((2 * window.innerHeight * cols) / width()) + 1);
+    let n = 0;
+    while (n < nodes.length && room > 0) if (!nodes[n++].hidden) room--;
+    grid.replaceChildren(...nodes.slice(0, n));
+    waiting = nodes.slice(n);
+    // A frame callback runs before that frame is painted, so do the work just after it.
+    const later = () => {
+      layFrame = requestAnimationFrame(() => {
+        layTimer = window.setTimeout(() => {
+          grid.append(...waiting.splice(0, 100));
+          if (waiting.length) later();
+        });
+      });
+    };
+    if (waiting.length) later();
   }
 
   const hay = new Map<HTMLElement, string>();
@@ -279,8 +324,8 @@ async function start() {
     return !query.length || query.every(t => haystack(li).includes(t));
   }
 
-  // Hide what the Show filter and search leave out, then fix up the divider and the grid's tab stop.
-  function applyVisibility() {
+  // Hide what the Show filter and search leave out.
+  function hideTiles() {
     let any = false;
     for (const li of tiles) {
       const hide = !shows(li);
@@ -288,6 +333,11 @@ async function start() {
       any ||= !hide;
     }
     empty.hidden = any;
+  }
+
+  // Refilter the grid as it stands, then fix up the divider and the grid's tab stop.
+  function applyVisibility() {
+    hideTiles();
     placeDivider();
     drawBleed();
     if (!rove || rove.hidden) setRove(firstTile());
@@ -295,8 +345,13 @@ async function start() {
 
   function render() {
     const k = sort.value;
-    grid.append(...(k === 'random' ? shuffle(tiles.slice()) : tiles.slice().sort(compare(k))));
-    applyVisibility();
+    ordered = k === 'random' ? shuffle(tiles.slice()) : tiles.slice().sort(compare(k));
+    hideTiles();
+    const nodes: HTMLElement[] = ordered.slice();
+    const spot = dividerSpot();
+    if (spot) nodes.splice(nodes.indexOf(spot), 0, divider);
+    lay(nodes);
+    drawBleed();
     setRove(firstTile());
     drawOrder();
     window.scrollTo(0, 0);
@@ -398,6 +453,7 @@ async function start() {
     const to = moves[e.key];
     if (!to) return;
     e.preventDefault();
+    settle();
     const n = to();
     if (n) { setRove(n); link(n).focus(); }
   });
@@ -586,6 +642,7 @@ async function start() {
 
   // how: 'push' (a click: Back closes the card), 'replace' (stepping with ← →), or 'none' (the URL is already right).
   function openCard(li: HTMLLIElement, how: 'push' | 'replace' | 'none') {
+    settle(); // closing focuses the tile, and ← → step through the grid
     if (!dialog.open) fromLink = how === 'none';
     say('');
     current.value = li;
