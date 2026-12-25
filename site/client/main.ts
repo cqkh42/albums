@@ -24,6 +24,7 @@ interface Album {
 interface Me { canWrite?: boolean; loginUrl?: string }
 
 const grid = $<HTMLUListElement>('#grid');
+const bleed = $('#bleed');
 const sort = $<HTMLSelectElement>('#sort');
 const order = $('#order');
 const zoom = $<HTMLInputElement>('#zoom');
@@ -147,6 +148,34 @@ async function start() {
     if (img.complete) img.naturalWidth ? img.classList.add('in') : img.currentSrc && failed(img);
   }
 
+  // On a phone the first row starts below the status bar. Fill the space above it with that row's
+  // covers, mirrored and blurred (the CSS does both), so they seem to carry on up behind the clock.
+  let cols = 1;
+  let bleedFrame = 0;
+  let bleeding = '';
+  function drawBleed() {
+    cancelAnimationFrame(bleedFrame);
+    bleedFrame = requestAnimationFrame(() => {
+      if (!bleed.offsetHeight) return; // no status bar to go behind
+      const row: string[] = [];
+      for (let li = firstTile(); li && row.length < cols; li = step(li, 1)) {
+        // The smallest cover, which srcset lists first: it's only going to be blurred.
+        row.push(li.querySelector('img')?.srcset.split(' ')[0] || '');
+      }
+      const now = `${cols} ${row.join(' ')}`;
+      if (now === bleeding) return;
+      bleeding = now;
+      bleed.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
+      bleed.replaceChildren(...row.map(src => {
+        if (!src) return el('span', {});
+        const img = el('img', { alt: '' });
+        img.addEventListener('load', () => img.classList.add('in'));
+        img.src = src;
+        return img;
+      }));
+    });
+  }
+
   /* ---------- Sorting, the Show filter and search ---------- */
 
   // The order labels read naturally for each sort.
@@ -261,6 +290,7 @@ async function start() {
     }
     empty.hidden = any;
     placeDivider();
+    drawBleed();
     if (!rove || rove.hidden) setRove(firstTile());
   }
 
@@ -389,6 +419,8 @@ async function start() {
   let most = 0, fewest = 0;
   const width = () => grid.clientWidth || document.documentElement.clientWidth || 1;
   function setCols(n: number) {
+    cols = n;
+    drawBleed();
     grid.style.gridTemplateColumns = `repeat(${n}, minmax(0, 1fr))`;
     zoom.style.setProperty('--fill', `${+zoom.max ? (+zoom.value / +zoom.max) * 100 : 0}%`);
     zoom.setAttribute('aria-valuetext', `${n} across`);

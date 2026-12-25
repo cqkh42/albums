@@ -61,6 +61,8 @@
 }
 
 @layer components {
+  #bleed { display: none; } /* phones only: see the end of the file */
+
   /* Selects: no native chrome, a chevron drawn beside them. */
   .select select {
     appearance: none; width: 100%;
@@ -263,6 +265,7 @@ header.folded .fold svg { transform: rotate(180deg); }
   header .fold {
     top: auto; bottom: 100%; width: 72px; height: 28px; padding: 2px 0 0;
     border-width: 1px 1px 0; border-radius: 14px 14px 0 0;
+    background: #2c2c2e; /* solid: the bar's own blur stops the tab blurring the covers behind it */
   }
   header .fold::before { inset: -14px -14px -4px; }
   header .fold svg { transform: rotate(180deg); }
@@ -272,7 +275,30 @@ header.folded .fold svg { transform: rotate(180deg); }
   header.folded .fold::before { inset: -8px -14px; }
   header.folded .fold svg { transform: none; }
 
-  header.typing { padding-top: 10px; padding-bottom: 10px; }
+  /* The first row's covers, mirrored and blurred, behind the status bar (drawn by the script). */
+  main { position: relative; }
+  #bleed {
+    display: grid; align-content: end; overflow: hidden;
+    position: absolute; inset: 0 var(--safe-r) auto var(--safe-l); height: var(--safe-t);
+  }
+  #bleed img {
+    width: 100%; max-width: none; aspect-ratio: 1; object-fit: cover; transform: scaleY(-1);
+    opacity: 0; transition: opacity .4s var(--ease-out);
+  }
+  #bleed img.in { opacity: 1; }
+  #bleed::after { content: ""; position: absolute; inset: 0; backdrop-filter: blur(10px); }
+
+  /* Searching: no bar, just the box as a floating pill, to match iOS's own above the keyboard. */
+  header.typing {
+    padding: 0 15px 2px; border: 0; background: none; box-shadow: none; backdrop-filter: none;
+    pointer-events: none;
+  }
+  header.typing #q {
+    height: 46px; padding-left: 42px; padding-right: 16px; border-radius: 23px; outline: none; pointer-events: auto;
+    background: rgba(44, 44, 46, .72); border-color: rgba(255, 255, 255, .14);
+    backdrop-filter: blur(20px) saturate(1.6); box-shadow: 0 4px 20px rgba(0, 0, 0, .35);
+  }
+  header.typing :has(> #q) svg { left: 17px; z-index: 1; }
   header.typing > :not(:has(#q)) { display: none; }
   header.typing > :has(#q) > span:first-child { display: none; }
 }
