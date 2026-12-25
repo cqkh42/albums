@@ -149,7 +149,7 @@ async function start() {
   }
 
   // On a phone the first row starts below the status bar. Fill the space above it with that row's
-  // covers, mirrored and blurred (the CSS does both), so they seem to carry on up behind the clock.
+  // covers, mirrored (by the CSS), so they seem to carry on up behind the clock.
   let cols = 1;
   let bleedFrame = 0;
   let bleeding = '';
@@ -159,8 +159,7 @@ async function start() {
       if (!bleed.offsetHeight) return; // no status bar to go behind
       const row: string[] = [];
       for (let li = firstTile(); li && row.length < cols; li = step(li, 1)) {
-        // The smallest cover, which srcset lists first: it's only going to be blurred.
-        row.push(li.querySelector('img')?.srcset.split(' ')[0] || '');
+        row.push(li.querySelector('img')?.src || '');
       }
       const now = `${cols} ${row.join(' ')}`;
       if (now === bleeding) return;

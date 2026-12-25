@@ -249,10 +249,14 @@ header.folded .fold svg { transform: rotate(180deg); }
   html { scroll-padding: var(--safe-t) 0 var(--bar-h, 0px); }
   main { padding-top: var(--safe-t); padding-bottom: var(--bar-h, 0px); }
   header.folded ~ main { padding-bottom: calc(var(--bar-h, 0px) + 48px); }
-  /* Keeps the clock readable over pale covers. */
-  body::before {
-    content: ""; position: fixed; inset: 0 0 auto; z-index: 1; height: var(--safe-t); pointer-events: none;
-    background: linear-gradient(rgba(0, 0, 0, .5), transparent);
+  /* iOS 26 blurs and darkens whatever is behind the status bar, so the page adds nothing of its own (two
+     lots look murky). Older versions, told apart by anchor-name, need a shade to keep the clock readable. */
+  @supports not (anchor-name: --a) {
+    body::before {
+      content: ""; position: fixed; inset: 0 0 auto; z-index: 1; height: var(--safe-t); pointer-events: none;
+      background: linear-gradient(rgba(0, 0, 0, .5), transparent);
+    }
+    #bleed::after { content: ""; position: absolute; inset: 0; backdrop-filter: blur(10px); }
   }
 
   header {
@@ -275,7 +279,7 @@ header.folded .fold svg { transform: rotate(180deg); }
   header.folded .fold::before { inset: -8px -14px; }
   header.folded .fold svg { transform: none; }
 
-  /* The first row's covers, mirrored and blurred, behind the status bar (drawn by the script). */
+  /* The first row's covers, mirrored, behind the status bar (drawn by the script). */
   main { position: relative; }
   #bleed {
     display: grid; align-content: end; overflow: hidden;
@@ -286,7 +290,6 @@ header.folded .fold svg { transform: rotate(180deg); }
     opacity: 0; transition: opacity .4s var(--ease-out);
   }
   #bleed img.in { opacity: 1; }
-  #bleed::after { content: ""; position: absolute; inset: 0; backdrop-filter: blur(10px); }
 
   /* Searching: no bar, just the box as a floating pill, to match iOS's own above the keyboard. */
   header.typing {
