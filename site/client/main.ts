@@ -4,7 +4,7 @@
 import { batch } from '@preact/signals';
 import { h, render as draw } from 'preact';
 import { Card } from './Card';
-import { api, canWrite, current, onChange, say, setLocal } from './ratings';
+import { api, canWrite, current, loginUrl, onChange, type Rating, refresh, say, saving, setLocal, signInTo } from './ratings';
 import { $, el, icon, plain, safeUrl, store, WIKI } from './util';
 
 interface Album {
@@ -43,6 +43,10 @@ const key = (li: HTMLElement, k: string) => {
 };
 
 /* ---------- Tiles ---------- */
+
+// How long the Worker's edge cache may hold /api/albums (ALBUMS_EDGE_TTL in src/index.ts).
+const EDGE_TTL = 60_000;
+const ratingOf = (a: Album): Rating => ({ rating: a.rating ?? 0, favourite: !!a.favourite, ratedAt: a.ratedAt ?? null });
 
 const COVERS = ['i.scdn.co', 'upload.wikimedia.org', '*.mzstatic.com'];
 const PAGES = ['1001albumsgenerator.com'];
@@ -101,19 +105,28 @@ function tile(a: Album, slug: string) {
   return li;
 }
 
+async function getAlbums() {
+  const got = await getJson<unknown>('/api/albums');
+  if (!Array.isArray(got)) throw new Error('/api/albums: not a list');
+  return got.filter((a): a is Album => a && typeof a.title === 'string' && typeof a.artist === 'string');
+}
+
 async function start() {
+  let loadedAt = Date.now();
   let albums: Album[];
   try {
-    const got = location.protocol === 'file:' ? [] : await getJson<unknown>('/api/albums');
-    if (!Array.isArray(got)) throw new Error('/api/albums: not a list');
-    albums = got.filter((a): a is Album => a && typeof a.title === 'string' && typeof a.artist === 'string');
+    albums = location.protocol === 'file:' ? [] : await getAlbums();
   } catch (err) {
     console.error('The albums could not be loaded.', err);
     api.value = 'failed';
-    empty.textContent = "The albums couldn't be loaded just now.";
+    // A home screen app has no reload button, so offer one.
+    const again = el('button', { type: 'button', className: 'text-text underline', textContent: 'Try again' });
+    again.addEventListener('click', () => { again.disabled = true; start(); });
+    empty.replaceChildren("The albums couldn't be loaded just now. ", again);
     empty.hidden = false;
     return;
   }
+  empty.textContent = 'No matches';
   const names = slugs(albums);
   const tiles = albums.map((a, i) => tile(a, names[i]));
   grid.append(...tiles);
@@ -556,11 +569,11 @@ async function start() {
     const box = $('#account');
     box.replaceChildren();
     // Visitors get a way in; once signed in there's nothing to show.
-    const url = me && !me.canWrite && typeof me.loginUrl === 'string' && /^\/(?!\/)/.test(me.loginUrl) ? me.loginUrl : null;
-    if (url) {
+    loginUrl.value = me && typeof me.loginUrl === 'string' && /^\/(?!\/)/.test(me.loginUrl) ? me.loginUrl : null;
+    if (loginUrl.value && !me?.canWrite) {
       // Come back to this view (sort, filter, search, open card) after signing in, not a fresh one.
-      const a = el('a', { href: url, textContent: 'Sign in' });
-      const aim = () => { a.href = `${url}?to=${encodeURIComponent(viewUrl(location.hash))}`; };
+      const a = el('a', { textContent: 'Sign in' });
+      const aim = () => { a.href = signInTo(viewUrl(location.hash)); };
       aim();
       for (const type of ['click', 'auxclick', 'contextmenu', 'focus']) a.addEventListener(type, aim);
       box.append(a);
@@ -571,7 +584,7 @@ async function start() {
   // The ratings came with the albums; /api/me says whether this visitor can rate.
   async function loadRatings() {
     batch(() => {
-      for (const [i, a] of albums.entries()) setLocal(tiles[i], { rating: a.rating ?? 0, favourite: !!a.favourite, ratedAt: a.ratedAt ?? null });
+      for (const [i, a] of albums.entries()) setLocal(tiles[i], ratingOf(a));
       api.value = 'ok';
     });
     ratingsReady = true;
@@ -580,6 +593,10 @@ async function start() {
     // A shared link may have asked for an order or filter that needed the ratings.
     if (sort.value === 'rating') render();
     else applyVisibility();
+    await loadMe();
+  }
+
+  async function loadMe() {
     try {
       const me = await getJson<Me>('/api/me');
       canWrite.value = me?.canWrite === true;
@@ -588,6 +605,34 @@ async function start() {
       console.warn("Couldn't tell whether you're signed in.", err);
     }
   }
+
+  // An app on the home screen can be resumed days later without loading the page again, so coming back
+  // to it (or to a tab) fetches the ratings and the sign-in again.
+  let refreshing = false;
+  async function comeBack() {
+    if (document.visibilityState !== 'visible' || refreshing || Date.now() - loadedAt < EDGE_TTL) return;
+    refreshing = true;
+    const asked = Date.now();
+    try {
+      const [fresh] = await Promise.all([getAlbums(), loadMe()]);
+      loadedAt = asked;
+      const byId = new Map(tiles.map(li => [li.dataset.id, li]));
+      // The weekly sync added or removed albums: load the page again (the URL keeps the view).
+      if ((fresh.length !== tiles.length || fresh.some(a => !byId.has(String(a.id)))) && !saving()) {
+        location.reload();
+        return;
+      }
+      refresh(fresh.flatMap((a): [HTMLElement, Rating][] => {
+        const li = byId.get(String(a.id));
+        return li ? [[li, ratingOf(a)]] : [];
+      }), asked - EDGE_TTL);
+    } catch (err) {
+      console.warn("Couldn't refresh the ratings; keeping what's here.", err);
+    } finally {
+      refreshing = false;
+    }
+  }
+  document.addEventListener('visibilitychange', comeBack);
 
   // Open the card a shared link points at.
   {
