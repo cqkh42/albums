@@ -11,7 +11,7 @@ import Bar from '../components/Bar.astro';
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#262628">
   <title>Albums</title>
   <link rel="preconnect" href="https://i.scdn.co">
@@ -19,6 +19,9 @@ import Bar from '../components/Bar.astro';
   <link rel="apple-touch-icon" href={touchIcon.src}>
   <link rel="manifest" href="/manifest.webmanifest">
   <meta name="apple-mobile-web-app-title" content="Albums">
+  <!-- As an iPhone app, draw under the status bar and notch. iOS reads these when the app is added. -->
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 </head>
 <body>
   <a class="skip fixed top-2.5 left-2.5 z-[5] -translate-y-[200%] rounded-lg bg-text px-3 py-2 font-semibold text-[#111] no-underline focus:translate-y-0" href="#grid">Skip to albums</a>
@@ -30,7 +33,7 @@ import Bar from '../components/Bar.astro';
     <symbol id="i-shuffle" viewBox="0 0 16 16"><path d="M2 4.5h2.5c3.5 0 3.5 7 7 7H14M2 11.5h2.5c1.4 0 2.2-1.1 2.8-2.4M8.7 6.9c.6-1.3 1.4-2.4 2.8-2.4H14M12 2.5l2 2-2 2M12 9.5l2 2-2 2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   </svg>
   <Bar />
-  <main>
+  <main class="pr-(--safe-r) pb-(--safe-b) pl-(--safe-l)">
     <ul id="grid" aria-label="Albums"></ul>
     <p class="m-0 px-5 py-16 text-center text-muted" id="empty" hidden>No matches</p>
   </main>

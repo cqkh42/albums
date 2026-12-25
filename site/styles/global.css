@@ -40,7 +40,14 @@
 }
 
 @layer base {
-  :root { color-scheme: dark; }
+  :root {
+    color-scheme: dark;
+    /* The notch, status bar and home indicator, which the page draws under (viewport-fit=cover). */
+    --safe-t: env(safe-area-inset-top, 0px);
+    --safe-r: env(safe-area-inset-right, 0px);
+    --safe-b: env(safe-area-inset-bottom, 0px);
+    --safe-l: env(safe-area-inset-left, 0px);
+  }
   /* Keep a tile focused from the keyboard clear of the sticky bar (--bar-h is set by the script). */
   html { scroll-padding-top: var(--bar-h, 0px); }
   body {
@@ -186,7 +193,13 @@
   /* The album card. Explicit cover sizes, not height: 100% (which Safari resolves against the
      dialog and stretches the cover). On short screens the box gets shorter than it is wide and
      the cover letterboxes rather than crops. */
-  #card { --d-w: min(380px, calc(100vw - 32px)); width: var(--d-w); max-height: calc(100dvh - 24px); }
+  #card {
+    /* Centred in, and never bigger than, the part of the screen clear of the notch. */
+    --d-vw: calc(100vw - var(--safe-l) - var(--safe-r));
+    --d-vh: calc(100dvh - var(--safe-t) - var(--safe-b));
+    inset: var(--safe-t) var(--safe-r) var(--safe-b) var(--safe-l);
+    --d-w: min(380px, calc(var(--d-vw) - 32px)); width: var(--d-w); max-height: calc(var(--d-vh) - 24px);
+  }
   #card::backdrop { background: rgba(0, 0, 0, .55); backdrop-filter: blur(4px); }
   #card[open] { animation: pop .22s var(--ease-out); }
   /* showModal() focuses the first control, and Safari and Chrome draw a focus ring round the
@@ -195,9 +208,9 @@
   .d-cover { display: block; width: 100%; height: min(calc(var(--d-w) - 2px), 56dvh); object-fit: contain; background: #0b0b0c; }
   /* Phones in landscape: cover beside the details. */
   @media (orientation: landscape) and (max-height: 520px) {
-    #card { --d-w: min(640px, calc(100vw - 32px)); }
+    #card { --d-w: min(640px, calc(var(--d-vw) - 32px)); }
     #card[open] > .d-root { display: flex; align-items: stretch; }
-    .d-cover { flex: none; width: min(calc(100dvh - 26px), 300px); height: min(calc(100dvh - 26px), 300px); }
+    .d-cover { flex: none; width: min(calc(var(--d-vh) - 26px), 300px); height: min(calc(var(--d-vh) - 26px), 300px); }
     .d-body { flex: 1; min-width: 0; align-content: center; }
     .d-close { left: 10px; right: auto; }
   }
@@ -215,9 +228,16 @@
   }
 }
 
-/* Folded, the bar drops its padding, border and background, leaving only the tab. Unlayered, so it
-   wins over the utility classes on <header>. */
-header.folded { padding: 0; border-bottom: 0; background: none; box-shadow: none; backdrop-filter: none; }
+/* Folded, the bar drops its border and background, leaving only the tab. Under a notch it stays as
+   tall as the status bar, so the first row starts below it and then scrolls up behind it; a soft
+   shade keeps the clock readable over pale covers. Unlayered, so it wins over the utility classes
+   on <header>. */
+header.folded {
+  padding: var(--safe-t) 0 0; border-bottom: 0; box-shadow: none; backdrop-filter: none;
+  background: linear-gradient(rgba(0, 0, 0, .5), transparent);
+  pointer-events: none;
+}
+header.folded .fold { pointer-events: auto; }
 header.folded > :not(.fold) { display: none !important; }
 header.folded .fold svg { transform: rotate(180deg); }
 
