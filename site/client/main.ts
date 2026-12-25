@@ -507,12 +507,21 @@ async function start() {
       const open = document.activeElement === search && vv.scale < 1.05
         && document.documentElement.clientHeight - vv.height > 120; // more than a browser toolbar
       header.classList.toggle('typing', open);
-      header.style.setProperty('--keyboard', `${open ? Math.max(0, covered) : 0}px`);
+      const up = `${open ? Math.max(0, covered) : 0}px`;
+      if (header.style.getPropertyValue('--keyboard') !== up) header.style.setProperty('--keyboard', up);
+    };
+    // Measure on every frame while searching: iOS doesn't announce every change (its ✓ bar arrives
+    // after the keyboard), and one missed leaves the box hidden behind it.
+    let following = 0;
+    const follow = () => {
+      cancelAnimationFrame(following);
+      lift();
+      if (document.activeElement === search) following = requestAnimationFrame(follow);
     };
     vv.addEventListener('resize', lift);
     vv.addEventListener('scroll', lift);
-    search.addEventListener('focus', lift);
-    search.addEventListener('blur', lift);
+    search.addEventListener('focus', follow);
+    search.addEventListener('blur', follow);
   }
 
   /* ---------- The URL: ?sort=…&order=…&show=…&q=… for the view, #album/<slug> for the card ---------- */
