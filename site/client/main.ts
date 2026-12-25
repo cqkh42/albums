@@ -24,6 +24,7 @@ interface Album {
 interface Me { canWrite?: boolean; loginUrl?: string }
 
 const grid = $<HTMLUListElement>('#grid');
+const bleed = $('#bleed');
 const sort = $<HTMLSelectElement>('#sort');
 const order = $('#order');
 const zoom = $<HTMLInputElement>('#zoom');
@@ -147,6 +148,33 @@ async function start() {
     if (img.complete) img.naturalWidth ? img.classList.add('in') : img.currentSrc && failed(img);
   }
 
+  // On a phone the first row starts below the status bar. Fill the space above it with that row's
+  // covers, mirrored (by the CSS), so they seem to carry on up behind the clock.
+  let cols = 1;
+  let bleedFrame = 0;
+  let bleeding = '';
+  function drawBleed() {
+    cancelAnimationFrame(bleedFrame);
+    bleedFrame = requestAnimationFrame(() => {
+      if (!bleed.offsetHeight) return; // no status bar to go behind
+      const row: string[] = [];
+      for (let li = firstTile(); li && row.length < cols; li = step(li, 1)) {
+        row.push(li.querySelector('img')?.src || '');
+      }
+      const now = `${cols} ${row.join(' ')}`;
+      if (now === bleeding) return;
+      bleeding = now;
+      bleed.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
+      bleed.replaceChildren(...row.map(src => {
+        if (!src) return el('span', {});
+        const img = el('img', { alt: '' });
+        img.addEventListener('load', () => img.classList.add('in'));
+        img.src = src;
+        return img;
+      }));
+    });
+  }
+
   /* ---------- Sorting, the Show filter and search ---------- */
 
   // The order labels read naturally for each sort.
@@ -261,6 +289,7 @@ async function start() {
     }
     empty.hidden = any;
     placeDivider();
+    drawBleed();
     if (!rove || rove.hidden) setRove(firstTile());
   }
 
@@ -389,6 +418,8 @@ async function start() {
   let most = 0, fewest = 0;
   const width = () => grid.clientWidth || document.documentElement.clientWidth || 1;
   function setCols(n: number) {
+    cols = n;
+    drawBleed();
     grid.style.gridTemplateColumns = `repeat(${n}, minmax(0, 1fr))`;
     zoom.style.setProperty('--fill', `${+zoom.max ? (+zoom.value / +zoom.max) * 100 : 0}%`);
     zoom.setAttribute('aria-valuetext', `${n} across`);
@@ -424,13 +455,73 @@ async function start() {
   setFolded(store.get('albums.folded') === '1');
   fold.addEventListener('click', () => {
     const on = !header.classList.contains('folded');
+    header.classList.add('slides'); // it slides up when tapped open, but not on page load
     setFolded(on);
     store.set('albums.folded', on ? '1' : '0');
   });
   addEventListener('scroll', () => header.classList.toggle('scrolled', window.scrollY > 4), { passive: true });
   // Tell the CSS how tall the bar is, so focused tiles scroll clear of it.
-  const barHeight = () => document.documentElement.style.setProperty('--bar-h', `${header.offsetHeight}px`);
+  // Not while searching: the space it leaves under the last row would shrink, and could move the page.
+  const barHeight = () => {
+    if (!header.classList.contains('typing')) document.documentElement.style.setProperty('--bar-h', `${header.offsetHeight}px`);
+  };
   if ('ResizeObserver' in window) new ResizeObserver(barHeight).observe(header); else barHeight();
+
+  // On phones the bar is at the bottom, where the on-screen keyboard would cover the search box (it
+  // shrinks the visual viewport, not the page). While searching, lift the bar onto the keyboard and
+  // cut it down to the search box (.typing), leaving room for the results.
+  const vv = window.visualViewport;
+  if (vv) {
+    // iOS scrolls the page to bring a focused field clear of the keyboard, which the bar does for
+    // itself. Focusing with preventScroll stops that; where it doesn't, put the page back while the
+    // keyboard slides up, until the page is touched or something is typed.
+    let hold: number | null = null;
+    let holdTimer = 0;
+    const release = () => { hold = null; clearTimeout(holdTimer); };
+    const box = search.closest('label') as HTMLLabelElement;
+    let touched: Touch | null = null;
+    box.addEventListener('touchstart', e => { touched = e.touches.length === 1 ? e.touches[0] : null; }, { passive: true });
+    box.addEventListener('touchend', e => {
+      const t = e.changedTouches[0];
+      if (!touched || !t || !e.cancelable || document.activeElement === search) return;
+      if (Math.hypot(t.clientX - touched.clientX, t.clientY - touched.clientY) > 10) return; // a swipe
+      if (search.value && t.clientX > search.getBoundingClientRect().right - 40) return; // the × that clears it
+      e.preventDefault();
+      search.focus({ preventScroll: true });
+    });
+    search.addEventListener('focus', () => {
+      release();
+      hold = window.scrollY;
+      holdTimer = window.setTimeout(release, 1000);
+    });
+    search.addEventListener('blur', release);
+    search.addEventListener('input', release);
+    addEventListener('touchstart', release, { passive: true });
+    const stay = () => { if (hold !== null && Math.abs(vv.pageTop - hold) > 1) window.scrollTo(0, hold); };
+    addEventListener('scroll', stay, { passive: true });
+
+    const lift = () => {
+      stay();
+      const covered = document.documentElement.clientHeight - vv.height - vv.offsetTop;
+      const open = document.activeElement === search && vv.scale < 1.05
+        && document.documentElement.clientHeight - vv.height > 120; // more than a browser toolbar
+      header.classList.toggle('typing', open);
+      const up = `${open ? Math.max(0, covered) : 0}px`;
+      if (header.style.getPropertyValue('--keyboard') !== up) header.style.setProperty('--keyboard', up);
+    };
+    // Measure on every frame while searching: iOS doesn't announce every change (its ✓ bar arrives
+    // after the keyboard), and one missed leaves the box hidden behind it.
+    let following = 0;
+    const follow = () => {
+      cancelAnimationFrame(following);
+      lift();
+      if (document.activeElement === search) following = requestAnimationFrame(follow);
+    };
+    vv.addEventListener('resize', lift);
+    vv.addEventListener('scroll', lift);
+    search.addEventListener('focus', follow);
+    search.addEventListener('blur', follow);
+  }
 
   /* ---------- The URL: ?sort=…&order=…&show=…&q=… for the view, #album/<slug> for the card ---------- */
 

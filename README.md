@@ -9,7 +9,7 @@ A grid of every album cover in the [1001 Albums Generator](https://1001albumsgen
   - `client/main.ts`: draws the tiles from `/api/albums`, so the page needs no rebuild when the albums change; sorting, search, zoom, keyboard moves and the URL.
   - `client/Card.tsx`: the album card, a [Preact](https://preactjs.com) component; `client/ratings.ts` holds the ratings and saves changes.
   - `styles/global.css`: colours and fonts (Tailwind's `@theme`), and the few styles utilities can't express.
-  - `public/manifest.webmanifest` and `public/icons/`: let the site be added to a phone's home screen as an app (on iPhone, Share → Add to Home Screen; the icon there is `assets/apple-touch-icon.png`). There is no service worker, so it needs a connection.
+  - `pages/manifest.webmanifest.ts` and `public/icons/`: let the site be added to a phone's home screen as an app (on iPhone, Share → Add to Home Screen; the icon there is `assets/apple-touch-icon.png`). There is no service worker, so it needs a connection.
   - `public/_headers`: the CSP, `nosniff`, and caching. The CSP allows no inline script or style, so the page uses no Astro islands: `main.ts` mounts the card itself.
 - `src/`: the Worker. [Hono](https://hono.dev) serves `/api/*` and `/login`; everything else is the static grid.
   - `schema.ts`: the D1 tables, defined with [Drizzle](https://orm.drizzle.team). The single source of truth for the database.
@@ -56,7 +56,7 @@ The site and its ratings are public; only signed-in users can rate. One Access a
 
 ### Previews and backups
 
-Pull request previews (Workers Builds) bind `DB` to their own database, `albums-preview`, and have the Access vars blanked, so they can't read or write production. The weekly sync applies migrations to it through `wrangler.preview-migrations.jsonc` and loads the same albums, with the 1001 ratings standing in for the site's.
+Pull request previews (Workers Builds) bind `DB` to their own database, `albums-preview`, and have the Access vars blanked, so they can't read or write production. They call themselves "Albums PR" (`site/name.ts`), so one added to a home screen is easy to tell apart. The weekly sync applies migrations to it through `wrangler.preview-migrations.jsonc` and loads the same albums, with the 1001 ratings standing in for the site's.
 
 Ratings are backed up by D1 Time Travel, which keeps point-in-time history (30 days on the Workers paid plan, 7 on free): `npx wrangler d1 time-travel restore albums --timestamp=...`. `ON DELETE RESTRICT` on `ratings` stops an album delete or table rebuild from taking ratings with it.
 

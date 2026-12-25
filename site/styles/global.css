@@ -40,7 +40,14 @@
 }
 
 @layer base {
-  :root { color-scheme: dark; }
+  :root {
+    color-scheme: dark;
+    /* The notch, status bar and home indicator, which the page draws under (viewport-fit=cover). */
+    --safe-t: env(safe-area-inset-top, 0px);
+    --safe-r: env(safe-area-inset-right, 0px);
+    --safe-b: env(safe-area-inset-bottom, 0px);
+    --safe-l: env(safe-area-inset-left, 0px);
+  }
   /* Keep a tile focused from the keyboard clear of the sticky bar (--bar-h is set by the script). */
   html { scroll-padding-top: var(--bar-h, 0px); }
   body {
@@ -54,6 +61,8 @@
 }
 
 @layer components {
+  #bleed { display: none; } /* phones only: see the end of the file */
+
   /* Selects: no native chrome, a chevron drawn beside them. */
   .select select {
     appearance: none; width: 100%;
@@ -186,7 +195,13 @@
   /* The album card. Explicit cover sizes, not height: 100% (which Safari resolves against the
      dialog and stretches the cover). On short screens the box gets shorter than it is wide and
      the cover letterboxes rather than crops. */
-  #card { --d-w: min(380px, calc(100vw - 32px)); width: var(--d-w); max-height: calc(100dvh - 24px); }
+  #card {
+    /* Centred in, and never bigger than, the part of the screen clear of the notch. */
+    --d-vw: calc(100vw - var(--safe-l) - var(--safe-r));
+    --d-vh: calc(100dvh - var(--safe-t) - var(--safe-b));
+    inset: var(--safe-t) var(--safe-r) var(--safe-b) var(--safe-l);
+    --d-w: min(380px, calc(var(--d-vw) - 32px)); width: var(--d-w); max-height: calc(var(--d-vh) - 24px);
+  }
   #card::backdrop { background: rgba(0, 0, 0, .55); backdrop-filter: blur(4px); }
   #card[open] { animation: pop .22s var(--ease-out); }
   /* showModal() focuses the first control, and Safari and Chrome draw a focus ring round the
@@ -195,9 +210,9 @@
   .d-cover { display: block; width: 100%; height: min(calc(var(--d-w) - 2px), 56dvh); object-fit: contain; background: #0b0b0c; }
   /* Phones in landscape: cover beside the details. */
   @media (orientation: landscape) and (max-height: 520px) {
-    #card { --d-w: min(640px, calc(100vw - 32px)); }
+    #card { --d-w: min(640px, calc(var(--d-vw) - 32px)); }
     #card[open] > .d-root { display: flex; align-items: stretch; }
-    .d-cover { flex: none; width: min(calc(100dvh - 26px), 300px); height: min(calc(100dvh - 26px), 300px); }
+    .d-cover { flex: none; width: min(calc(var(--d-vh) - 26px), 300px); height: min(calc(var(--d-vh) - 26px), 300px); }
     .d-body { flex: 1; min-width: 0; align-content: center; }
     .d-close { left: 10px; right: auto; }
   }
@@ -215,12 +230,83 @@
   }
 }
 
-/* Folded, the bar drops its padding, border and background, leaving only the tab. Unlayered, so it
-   wins over the utility classes on <header>. */
-header.folded { padding: 0; border-bottom: 0; background: none; box-shadow: none; backdrop-filter: none; }
+/* Folded, the bar drops its border and background, leaving only the tab. Under a notch it stays as
+   tall as the status bar, so the first row starts below it and then scrolls up behind it; a soft
+   shade keeps the clock readable over pale covers. Unlayered, so it wins over the utility classes
+   on <header>. */
+header.folded {
+  padding: var(--safe-t) 0 0; border-bottom: 0; box-shadow: none; backdrop-filter: none;
+  background: linear-gradient(rgba(0, 0, 0, .5), transparent);
+  pointer-events: none;
+}
+header.folded .fold { pointer-events: auto; }
 header.folded > :not(.fold) { display: none !important; }
 header.folded .fold svg { transform: rotate(180deg); }
 
+/* Phones: the bar sits at the bottom, in reach of a thumb, with its tab on its top edge. Folded, the
+   tab is a pill floating above the home indicator. The covers get the top of the screen. */
+@media (max-width: 600px), (max-height: 520px) {
+  html { scroll-padding: var(--safe-t) 0 var(--bar-h, 0px); }
+  main { padding-top: var(--safe-t); padding-bottom: var(--bar-h, 0px); }
+  header.folded ~ main { padding-bottom: calc(var(--bar-h, 0px) + 48px); }
+  /* iOS 26 blurs and darkens whatever is behind the status bar, so the page adds nothing of its own (two
+     lots look murky). Older versions, told apart by anchor-name, need a shade to keep the clock readable. */
+  @supports not (anchor-name: --a) {
+    body::before {
+      content: ""; position: fixed; inset: 0 0 auto; z-index: 1; height: var(--safe-t); pointer-events: none;
+      background: linear-gradient(rgba(0, 0, 0, .5), transparent);
+    }
+    #bleed::after { content: ""; position: absolute; inset: 0; backdrop-filter: blur(10px); }
+  }
+
+  header {
+    position: fixed; inset: auto 0 var(--keyboard, 0px);
+    padding-top: 14px; padding-bottom: max(12px, calc(var(--safe-b) + 4px));
+    border-top: 1px solid var(--color-line); border-bottom: 0;
+  }
+  header, header.scrolled { box-shadow: 0 -10px 30px -12px rgba(0, 0, 0, .7); }
+  header.slides:not(.folded) { animation: slide-up .25s var(--ease-out); }
+  header .fold {
+    top: auto; bottom: 100%; width: 72px; height: 28px; padding: 2px 0 0;
+    border-width: 1px 1px 0; border-radius: 14px 14px 0 0;
+    background: #2c2c2e; /* solid: the bar's own blur stops the tab blurring the covers behind it */
+  }
+  header .fold::before { inset: -14px -14px -4px; }
+  header .fold svg { transform: rotate(180deg); }
+
+  header.folded { padding: max(12px, var(--safe-b)) 0 0; border: 0; background: none; box-shadow: none; }
+  header.folded .fold { height: 34px; padding: 0; border-width: 1px; border-radius: 17px; box-shadow: 0 4px 16px rgba(0, 0, 0, .45); }
+  header.folded .fold::before { inset: -8px -14px; }
+  header.folded .fold svg { transform: none; }
+
+  /* The first row's covers, mirrored, behind the status bar (drawn by the script). */
+  main { position: relative; }
+  #bleed {
+    display: grid; align-content: end; overflow: hidden;
+    position: absolute; inset: 0 var(--safe-r) auto var(--safe-l); height: var(--safe-t);
+  }
+  #bleed img {
+    width: 100%; max-width: none; aspect-ratio: 1; object-fit: cover; transform: scaleY(-1);
+    opacity: 0; transition: opacity .4s var(--ease-out);
+  }
+  #bleed img.in { opacity: 1; }
+
+  /* Searching: no bar, just the box as a floating pill, to match iOS's own above the keyboard. */
+  header.typing {
+    padding: 0 15px 2px; border: 0; background: none; box-shadow: none; backdrop-filter: none;
+    pointer-events: none;
+  }
+  header.typing #q {
+    height: 46px; padding-left: 42px; padding-right: 16px; border-radius: 23px; outline: none; pointer-events: auto;
+    background: rgba(44, 44, 46, .72); border-color: rgba(255, 255, 255, .14);
+    backdrop-filter: blur(20px) saturate(1.6); box-shadow: 0 4px 20px rgba(0, 0, 0, .35);
+  }
+  header.typing :has(> #q) svg { left: 17px; z-index: 1; }
+  header.typing > :not(:has(#q)) { display: none; }
+  header.typing > :has(#q) > span:first-child { display: none; }
+}
+
+@keyframes slide-up { from { transform: translateY(100%); } }
 @keyframes pop { from { opacity: 0; transform: translateY(8px) scale(.98); } }
 
 @media (prefers-reduced-motion: reduce) {
