@@ -6,6 +6,7 @@ import '../styles/global.css';
 import touchIcon from '../assets/apple-touch-icon.png';
 import favicon from '../assets/favicon.png';
 import Bar from '../components/Bar.astro';
+import { name } from '../name';
 ---
 <!DOCTYPE html>
 <html lang="en">
@@ -13,12 +14,12 @@ import Bar from '../components/Bar.astro';
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#262628">
-  <title>Albums</title>
+  <title>{name}</title>
   <link rel="preconnect" href="https://i.scdn.co">
   <link rel="icon" href={favicon.src}>
   <link rel="apple-touch-icon" href={touchIcon.src}>
   <link rel="manifest" href="/manifest.webmanifest">
-  <meta name="apple-mobile-web-app-title" content="Albums">
+  <meta name="apple-mobile-web-app-title" content={name}>
   <!-- As an iPhone app, draw under the status bar and notch. iOS reads these when the app is added. -->
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">

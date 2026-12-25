@@ -241,6 +241,43 @@ header.folded .fold { pointer-events: auto; }
 header.folded > :not(.fold) { display: none !important; }
 header.folded .fold svg { transform: rotate(180deg); }
 
+/* Phones: the bar sits at the bottom, in reach of a thumb, with its tab on its top edge. Folded, the
+   tab is a pill floating above the home indicator. The covers get the top of the screen. */
+@media (max-width: 600px), (max-height: 520px) {
+  html { scroll-padding: var(--safe-t) 0 var(--bar-h, 0px); }
+  main { padding-top: var(--safe-t); padding-bottom: var(--bar-h, 0px); }
+  header.folded ~ main { padding-bottom: calc(var(--bar-h, 0px) + 48px); }
+  /* Keeps the clock readable over pale covers. */
+  body::before {
+    content: ""; position: fixed; inset: 0 0 auto; z-index: 1; height: var(--safe-t); pointer-events: none;
+    background: linear-gradient(rgba(0, 0, 0, .5), transparent);
+  }
+
+  header {
+    position: fixed; inset: auto 0 var(--keyboard, 0px);
+    padding-top: 14px; padding-bottom: max(12px, calc(var(--safe-b) + 4px));
+    border-top: 1px solid var(--color-line); border-bottom: 0;
+  }
+  header, header.scrolled { box-shadow: 0 -10px 30px -12px rgba(0, 0, 0, .7); }
+  header.slides:not(.folded) { animation: slide-up .25s var(--ease-out); }
+  header .fold {
+    top: auto; bottom: 100%; width: 72px; height: 28px; padding: 2px 0 0;
+    border-width: 1px 1px 0; border-radius: 14px 14px 0 0;
+  }
+  header .fold::before { inset: -14px -14px -4px; }
+  header .fold svg { transform: rotate(180deg); }
+
+  header.folded { padding: max(12px, var(--safe-b)) 0 0; border: 0; background: none; box-shadow: none; }
+  header.folded .fold { height: 34px; padding: 0; border-width: 1px; border-radius: 17px; box-shadow: 0 4px 16px rgba(0, 0, 0, .45); }
+  header.folded .fold::before { inset: -8px -14px; }
+  header.folded .fold svg { transform: none; }
+
+  header.typing { padding-top: 10px; padding-bottom: 10px; }
+  header.typing > :not(:has(#q)) { display: none; }
+  header.typing > :has(#q) > span:first-child { display: none; }
+}
+
+@keyframes slide-up { from { transform: translateY(100%); } }
 @keyframes pop { from { opacity: 0; transform: translateY(8px) scale(.98); } }
 
 @media (prefers-reduced-motion: reduce) {

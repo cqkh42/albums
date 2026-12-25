@@ -424,6 +424,7 @@ async function start() {
   setFolded(store.get('albums.folded') === '1');
   fold.addEventListener('click', () => {
     const on = !header.classList.contains('folded');
+    header.classList.add('slides'); // it slides up when tapped open, but not on page load
     setFolded(on);
     store.set('albums.folded', on ? '1' : '0');
   });
@@ -431,6 +432,24 @@ async function start() {
   // Tell the CSS how tall the bar is, so focused tiles scroll clear of it.
   const barHeight = () => document.documentElement.style.setProperty('--bar-h', `${header.offsetHeight}px`);
   if ('ResizeObserver' in window) new ResizeObserver(barHeight).observe(header); else barHeight();
+
+  // On phones the bar is at the bottom, where the on-screen keyboard would cover the search box (it
+  // shrinks the visual viewport, not the page). While searching, lift the bar onto the keyboard and
+  // cut it down to the search box (.typing), leaving room for the results.
+  const vv = window.visualViewport;
+  if (vv) {
+    const lift = () => {
+      const covered = document.documentElement.clientHeight - vv.height - vv.offsetTop;
+      const open = document.activeElement === search && vv.scale < 1.05
+        && document.documentElement.clientHeight - vv.height > 120; // more than a browser toolbar
+      header.classList.toggle('typing', open);
+      header.style.setProperty('--keyboard', `${open ? Math.max(0, covered) : 0}px`);
+    };
+    vv.addEventListener('resize', lift);
+    vv.addEventListener('scroll', lift);
+    search.addEventListener('focus', lift);
+    search.addEventListener('blur', lift);
+  }
 
   /* ---------- The URL: ?sort=…&order=…&show=…&q=… for the view, #album/<slug> for the card ---------- */
 
