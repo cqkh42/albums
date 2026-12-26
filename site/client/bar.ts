@@ -34,6 +34,16 @@ export function drawOrder({ sort, ascending }: View) {
   order.replaceChildren(button('asc', a, 'up', ascending), button('desc', d, 'down', !ascending));
 }
 
+/** `pick` puts the albums in the order chosen, or shuffles them again, and draws the buttons to match. */
+export function startOrder(pick: (order: 'asc' | 'desc' | 'shuffle') => void) {
+  order.addEventListener('click', e => {
+    const act = (e.target as Element).closest<HTMLElement>('button')?.dataset.act;
+    if (act !== 'asc' && act !== 'desc' && act !== 'shuffle') return;
+    pick(act);
+    order.querySelector<HTMLElement>(`[data-act="${act}"]`)?.focus(); // the one clicked may have been redrawn
+  });
+}
+
 /* ---------- Zoom ---------- */
 
 // The slider moves in whole columns: each notch is one column fewer, so every part of it changes the

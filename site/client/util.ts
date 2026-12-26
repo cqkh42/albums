@@ -40,6 +40,16 @@ export function el<K extends keyof HTMLElementTagNameMap>(
   return node;
 }
 
+/** Whether Alt, Ctrl or Cmd is held, so a key press belongs to the browser. Shift is left to the caller. */
+export const modified = (e: KeyboardEvent | MouseEvent) => e.altKey || e.ctrlKey || e.metaKey;
+
+/** Change the URL without loading anything. Browsers refuse when it's done too often; that never matters enough to stop. */
+export function setUrl(url: string, { state = history.state, push = false }: { state?: unknown; push?: boolean } = {}) {
+  try {
+    if (push) history.pushState(state, '', url); else history.replaceState(state, '', url);
+  } catch (err) { console.warn(err); }
+}
+
 /** Only https links on hosts we expect, whatever the API sends. */
 export function safeUrl(url: unknown, hosts: string[]) {
   if (typeof url !== 'string') return null;

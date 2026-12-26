@@ -59,7 +59,7 @@ test('a save that fails after the card is closed still says so', async ({ page, 
   await expect(badge(page, 19)).toContainText('Rated 4 of 5');
   api.release();
   const alert = page.getByRole('alert');
-  await expect(alert).toContainText("Couldn't save your rating of Album 020. The database is away.");
+  await expect(alert).toContainText("Couldn't save your change to Album 020. The database is away.");
   await expect(badge(page, 19)).toHaveCount(0);
   await alert.getByRole('button', { name: 'Dismiss' }).click();
   await expect(alert).toBeEmpty();
@@ -74,7 +74,7 @@ test('a save that fails while another album is open names the one it was for', a
   await page.keyboard.press('ArrowRight');
   await expect(card(page).getByRole('heading')).toHaveText('Album 021');
   api.release();
-  await expect(card(page).getByText("Couldn't save your rating of Album 020.")).toBeVisible();
+  await expect(card(page).getByText("Couldn't save your change to Album 020.")).toBeVisible();
 });
 
 test('an expired sign-in offers the way back in', async ({ page, api }) => {
@@ -91,4 +91,50 @@ test('rating an album takes it out of "Not rated"', async ({ page }) => {
   await tiles(page).first().click();
   await star(page, 3).click();
   await expect(tiles(page)).toHaveCount(289);
+});
+
+test('counts every album that failed', async ({ page, api }) => {
+  api.hold();
+  api.writeStatus = 500;
+  await page.goto('/?sort=name');
+  for (const n of [20, 21, 22, 23]) {
+    await tiles(page).nth(n - 1).click();
+    await card(page).getByRole('button', { name: 'Favourite' }).click();
+    await page.keyboard.press('Escape');
+    await expect(card(page)).toBeHidden();
+  }
+  api.release();
+  const alert = page.getByRole('alert');
+  await expect(alert).toContainText("Couldn't save your changes to Album 020, Album 021 and 2 more. The database is away.");
+  // Dismissing it from the keyboard leaves focus in the grid, not lost.
+  await alert.getByRole('button', { name: 'Dismiss' }).press('Enter');
+  await expect(alert).toBeEmpty();
+  await expect(tiles(page).nth(22)).toBeFocused();
+});
+
+test('trying again clears the failure', async ({ page, api }) => {
+  api.writeStatus = 500;
+  await open20(page);
+  await star(page, 4).click();
+  await expect(card(page).getByText("Couldn't save.")).toBeVisible();
+  api.writeStatus = 200;
+  await star(page, 4).click();
+  await expect(card(page).getByText('Saved')).toBeVisible();
+  await expect(card(page).getByText("Couldn't save.")).toHaveCount(0);
+});
+
+test("one album's failure is not hidden by another's save", async ({ page, api }) => {
+  api.hold();
+  api.writeStatus = 500;
+  await open20(page);
+  await star(page, 4).click();
+  await card(page).focus();
+  await page.keyboard.press('ArrowRight');
+  api.release();
+  const failed = card(page).getByText("Couldn't save your change to Album 020.");
+  await expect(failed).toBeVisible();
+  api.writeStatus = 200;
+  await star(page, 2).click();
+  await expect(card(page).getByText('Saved')).toBeVisible();
+  await expect(failed).toBeVisible();
 });

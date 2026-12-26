@@ -4,8 +4,8 @@ import { h, render } from 'preact';
 import type { Album } from './albums';
 import { Card, Toast } from './Card';
 import type { Grid } from './grid';
-import { current, say } from './ratings';
-import { $ } from './util';
+import { clearMessages, current } from './ratings';
+import { $, modified, setUrl } from './util';
 import { albumHash, albumIdIn } from './view';
 
 const dialog = $<HTMLDialogElement>('#card');
@@ -16,7 +16,7 @@ export const cardIsOpen = () => dialog.open;
 /** `viewUrl` gives the URL of the current view with a hash added. */
 export function startCard(albums: Album[], grid: Grid, viewUrl: (hash: string) => string) {
   render(h(Card, { dialog, coverOf: grid.coverOf }), dialog);
-  render(h(Toast, null), $('#toast'));
+  render(h(Toast, { onDismiss: () => grid.focusCurrent({ preventScroll: true }) }), $('#toast'));
 
   const byId = new Map(albums.map(a => [a.id, a]));
   const linked = () => byId.get(albumIdIn(location.hash) ?? 0) ?? null;
@@ -27,15 +27,13 @@ export function startCard(albums: Album[], grid: Grid, viewUrl: (hash: string) =
   // how: 'push' (a click: Back closes the card), 'replace' (stepping with ← →), or 'none' (the URL is already right).
   function open(a: Album, how: 'push' | 'replace' | 'none') {
     if (!dialog.open) fromLink = how === 'none';
-    say('');
+    clearMessages();
     current.value = a;
     grid.mark(a);
     document.title = `${a.title} by ${a.artist} · ${baseTitle}`;
     const url = viewUrl(albumHash(a));
-    try {
-      if (how === 'push') history.pushState({ card: true }, '', url);
-      else if (how === 'replace') history.replaceState(history.state, '', url);
-    } catch (err) { console.warn(err); }
+    if (how === 'push') setUrl(url, { state: { card: true }, push: true });
+    else if (how === 'replace') setUrl(url);
     if (!dialog.open) {
       dialog.showModal();
       dialog.focus();
@@ -47,11 +45,11 @@ export function startCard(albums: Album[], grid: Grid, viewUrl: (hash: string) =
   dialog.addEventListener('close', () => {
     const a = current.value;
     current.value = null;
-    say(''); // whatever the card said was seen there
+    clearMessages(); // they were seen in the card
     document.title = baseTitle;
     if (!closingFromHistory) {
       if (history.state?.card) history.back();
-      else try { history.replaceState(null, '', viewUrl('')); } catch (err) { console.warn(err); }
+      else setUrl(viewUrl(''), { state: null });
     }
     closingFromHistory = false;
     // Back to the tile, or, if it's now hidden (say it was just rated while showing "Not rated"),
@@ -71,7 +69,7 @@ export function startCard(albums: Album[], grid: Grid, viewUrl: (hash: string) =
   });
   dialog.addEventListener('keydown', e => {
     if (e.defaultPrevented) return; // the card used it (Esc out of "Clear rating?")
-    if ((e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    if ((e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') || modified(e) || e.shiftKey) return;
     const a = current.value;
     if (!a || (e.target as Element).closest('.stars-edit')) return;
     // ← → step through the albums in the order the grid shows them, skipping hidden ones.
@@ -86,7 +84,7 @@ export function startCard(albums: Album[], grid: Grid, viewUrl: (hash: string) =
     openLinked() {
       const a = linked();
       if (a) open(a, 'none');
-      else if (location.hash.startsWith('#album/')) try { history.replaceState(null, '', viewUrl('')); } catch (err) { console.warn(err); }
+      else if (location.hash.startsWith('#album/')) setUrl(viewUrl(''), { state: null });
     },
   };
 }

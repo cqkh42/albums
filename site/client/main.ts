@@ -6,28 +6,28 @@
 //   bar.ts      the bar's own controls
 //   dialog.ts   the album card (its contents are Card.tsx)
 //   ratings.ts  ratings, and saving them
-import { fetchRows, getJson, type Row, tidyRating, toAlbums } from './albums';
-import { drawOrder, startBar, startZoom, unfold } from './bar';
+//   account.ts  signing in
+//   refresh.ts  fetching the ratings again when the app is reopened
+import { effect } from '@preact/signals';
+import type { AlbumRow } from '../../src/api';
+import { loadAccount } from './account';
+import { fetchRows, toAlbums } from './albums';
+import { drawOrder, startBar, startOrder, startZoom, unfold } from './bar';
 import { cardIsOpen, startCard } from './dialog';
 import { createGrid } from './grid';
-import { canWrite, loginUrl, onChange, refresh, saving, signInTo } from './ratings';
-import { $, el } from './util';
+import { changed } from './ratings';
+import { keepFresh } from './refresh';
+import { $, el, modified, setUrl } from './util';
 import { arrange, divide, type Filter, readView, type Sort, select, terms, writeView } from './view';
 
-interface Me { canWrite?: boolean; loginUrl?: string }
-
 const sort = $<HTMLSelectElement>('#sort');
-const order = $('#order');
 const search = $<HTMLInputElement>('#q');
 const filter = $<HTMLSelectElement>('#filter');
 const empty = $('#empty');
 
-// How long the Worker's edge cache may hold /api/albums (ALBUMS_EDGE_TTL in src/index.ts).
-const EDGE_TTL = 60_000;
-
 async function start() {
-  let loadedAt = Date.now();
-  let rows: Row[];
+  const loadedAt = Date.now();
+  let rows: AlbumRow[];
   try {
     rows = await fetchRows();
   } catch (err) {
@@ -80,9 +80,7 @@ async function start() {
   let urlTimer = 0;
   function syncUrl(now?: boolean) {
     clearTimeout(urlTimer);
-    const go = () => {
-      try { history.replaceState(history.state, '', viewUrl(location.hash)); } catch (err) { console.warn(err); }
-    };
+    const go = () => setUrl(viewUrl(location.hash));
     if (now) go(); else urlTimer = window.setTimeout(go, 400);
   }
 
@@ -91,16 +89,13 @@ async function start() {
     reorder();
     syncUrl(true);
   });
-  order.addEventListener('click', e => {
-    const act = (e.target as Element).closest<HTMLElement>('button')?.dataset.act;
-    if (!act) return;
+  startOrder(act => {
     if (act !== 'shuffle') {
       if (view.ascending === (act === 'asc')) return;
       view.ascending = act === 'asc';
     }
     reorder();
     syncUrl(true);
-    order.querySelector<HTMLElement>(`[data-act="${act}"]`)?.focus();
   });
   filter.addEventListener('change', () => {
     view.filter = filter.value as Filter;
@@ -131,7 +126,7 @@ async function start() {
   });
   // "/" jumps to the search box from anywhere but a text field or the open card.
   document.addEventListener('keydown', e => {
-    if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey || cardIsOpen()) return;
+    if (e.key !== '/' || modified(e) || cardIsOpen()) return;
     if (e.target instanceof Element && e.target.closest('input, textarea, select, [contenteditable]')) return;
     e.preventDefault();
     unfold();
@@ -143,73 +138,20 @@ async function start() {
     if (!grid.focusCurrent()) search.focus();
   });
 
-  /* ---------- Ratings and signing in ---------- */
-
-  // Ratings changed: redraw their badges, refilter (a tile may leave "Not rated") and move the divider.
-  onChange(changed => {
-    for (const a of changed) grid.repaint(a);
-    refilter();
-  });
-
-  function drawAccount(me: Me | null) {
-    const box = $('#account');
-    box.replaceChildren();
-    // Visitors get a way in; once signed in there's nothing to show.
-    loginUrl.value = me && typeof me.loginUrl === 'string' && /^\/(?!\/)/.test(me.loginUrl) ? me.loginUrl : null;
-    if (loginUrl.value && !me?.canWrite) {
-      // Come back to this view (sort, filter, search, open card) after signing in, not a fresh one.
-      const a = el('a', { textContent: 'Sign in' });
-      const aim = () => { a.href = signInTo(viewUrl(location.hash)); };
-      aim();
-      for (const type of ['click', 'auxclick', 'contextmenu', 'focus']) a.addEventListener(type, aim);
-      box.append(a);
-    }
-    box.hidden = !box.childElementCount;
-  }
-
-  // /api/me says whether this visitor can rate.
-  async function loadMe() {
-    try {
-      const me = await getJson<Me>('/api/me');
-      canWrite.value = me?.canWrite === true;
-      drawAccount(me);
-    } catch (err) {
-      console.warn("Couldn't tell whether you're signed in.", err);
-    }
-  }
-
-  // An app on the home screen can be resumed days later without loading the page again, so coming back
-  // to it (or to a tab) fetches the ratings and the sign-in again.
-  const byId = new Map(albums.map(a => [a.id, a]));
-  let refreshing = false;
-  async function comeBack() {
-    if (document.visibilityState !== 'visible' || refreshing || Date.now() - loadedAt < EDGE_TTL) return;
-    refreshing = true;
-    const asked = Date.now();
-    try {
-      const [fresh] = await Promise.all([fetchRows(), loadMe()]);
-      loadedAt = asked;
-      // The weekly sync added or removed albums: load the page again (the URL keeps the view).
-      if ((fresh.length !== albums.length || fresh.some(r => !byId.has(r.id))) && !saving()) {
-        location.reload();
-        return;
-      }
-      refresh(fresh.flatMap(r => {
-        const a = byId.get(r.id);
-        return a ? [[a, tidyRating(r)] as const] : [];
-      }), asked - EDGE_TTL);
-    } catch (err) {
-      console.warn("Couldn't refresh the ratings; keeping what's here.", err);
-    } finally {
-      refreshing = false;
-    }
-  }
-  document.addEventListener('visibilitychange', comeBack);
+  /* ---------- Go ---------- */
 
   reorder();
+  // Ratings changed: redraw their badges, refilter (a tile may leave "Not rated") and move the divider.
+  effect(() => {
+    if (!changed.value.length) return;
+    for (const a of changed.value) grid.repaint(a);
+    refilter();
+  });
   const card = startCard(albums, grid, viewUrl);
   card.openLinked();
+  const loadMe = () => loadAccount(viewUrl);
   loadMe();
+  keepFresh(albums, loadedAt, loadMe);
 }
 
 start();

@@ -11,12 +11,13 @@ A grid of every album cover in the [1001 Albums Generator](https://1001albumsgen
     - `grid.ts`: the tiles, drawn in the order it's given, and keyboard moves between them.
     - `bar.ts`: the order buttons, the size slider, folding away, and staying clear of a phone's keyboard.
     - `dialog.ts` and `Card.tsx`: the album card, a [Preact](https://preactjs.com) component, and opening, closing and linking to it.
-    - `ratings.ts`: changes ratings and saves them.
+    - `ratings.ts`: changes ratings and saves them. `account.ts` handles signing in, and `refresh.ts` fetches the ratings again when the app is reopened.
   - `styles/global.css`: colours and fonts (Tailwind's `@theme`), and the few styles utilities can't express.
   - `pages/manifest.webmanifest.ts` and `public/icons/`: let the site be added to a phone's home screen as an app (on iPhone, Share → Add to Home Screen; the icon there is `assets/apple-touch-icon.png`). There is no service worker, so it needs a connection.
   - `public/_headers`: the CSP, `nosniff`, and caching. The CSP allows no inline script or style, so the page uses no Astro islands: `dialog.ts` mounts the card itself.
 - `src/`: the Worker. [Hono](https://hono.dev) serves `/api/*` and `/login`; everything else is the static grid.
   - `schema.ts`: the D1 tables, defined with [Drizzle](https://orm.drizzle.team). The single source of truth for the database.
+  - `api.ts`: the types of what the API sends, shared with the page and its tests.
   - `validation.ts`: request validation with Zod.
   - `auth.ts`: the Cloudflare Access JWT check.
 - `migrations/`: SQL migrations generated from `schema.ts` by drizzle-kit.

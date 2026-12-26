@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { type Album, type Row, tidyRating, toAlbums } from './albums';
+import type { AlbumRow } from '../../src/api';
+import { type Album, toAlbums } from './albums';
 import { albumHash, albumIdIn, arrange, divide, readView, type Sort, select, writeView } from './view';
 
-const row = (title: string, artist: string, more: Partial<Row> = {}): Row => ({ id: 1, title, artist, ...more });
+const row = (title: string, artist: string, more: Partial<AlbumRow> = {}): AlbumRow => ({
+  id: 1, spotifyId: null, title, artist, year: null, covers: [], url: null, wikipediaUrl: null, durationMs: null,
+  rating: null, favourite: null, ratedAt: null, ...more,
+});
 const titles = (albums: Album[]) => albums.map(a => a.title);
-const sorted = (rows: Row[], sort: Sort, ascending = true) => titles(arrange(toAlbums(rows), { sort, ascending }));
+const sorted = (rows: AlbumRow[], sort: Sort, ascending = true) => titles(arrange(toAlbums(rows), { sort, ascending }));
 
 describe('sorting', () => {
   it('ignores case, accents, leading punctuation and a leading "The" on artists', () => {
@@ -108,14 +112,9 @@ describe('albums from the API', () => {
   it('drops links and covers on hosts it does not expect, and sorts covers by size', () => {
     const [a] = toAlbums([row('x', 'y', {
       url: 'https://evil.example/', wikipediaUrl: 'http://en.wikipedia.org/wiki/X',
-      covers: [{ url: 'https://i.scdn.co/b', width: 640 }, { url: 'https://evil.example/c', width: 300 }, { url: 'https://i.scdn.co/a', width: 64 }],
+      covers: [{ url: 'https://i.scdn.co/b', width: 640, height: 640 }, { url: 'https://evil.example/c', width: 300, height: 300 }, { url: 'https://i.scdn.co/a', width: 64, height: 64 }],
     })]);
     expect(a).toMatchObject({ url: null, wikipediaUrl: null });
     expect(a.covers.map(c => c.width)).toEqual([64, 640]);
-  });
-
-  it('keeps only sensible ratings', () => {
-    expect(tidyRating({ rating: 9, favourite: true, ratedAt: 'x' })).toEqual({ rating: 0, favourite: true, ratedAt: null });
-    expect(tidyRating({ rating: 3, ratedAt: 'x' })).toEqual({ rating: 3, favourite: false, ratedAt: 'x' });
   });
 });

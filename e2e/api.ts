@@ -3,23 +3,24 @@
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { test as base, expect, type Page } from '@playwright/test';
+import type { AlbumRow, Me, RatingRow } from '../src/api';
 
 const COVER = '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="300"><rect width="300" height="300" fill="#456"/></svg>';
 
-const makeAlbums = () => Array.from({ length: 300 }, (_, i) => ({
+const makeAlbums = () => Array.from({ length: 300 }, (_, i): AlbumRow => ({
   id: i + 1,
   spotifyId: `sp${i + 1}`,
   title: `Album ${String(i + 1).padStart(3, '0')}`,
   artist: `${i % 3 ? '' : 'The '}Artist ${String((i * 7) % 100).padStart(2, '0')}`,
   year: 1950 + ((i * 13) % 70),
-  covers: [{ url: `https://i.scdn.co/image/${i}`, width: 300 }],
+  covers: [{ url: `https://i.scdn.co/image/${i}`, width: 300, height: 300 }],
   url: `https://1001albumsgenerator.com/albums/x/album-${i + 1}`,
   wikipediaUrl: null,
   durationMs: 1_800_000 + i * 1000,
   // The first ten are rated: 5, 4, 3, 2, 1, 5, 4, …
-  rating: i < 10 ? 5 - (i % 5) : (null as number | null),
+  rating: i < 10 ? 5 - (i % 5) : null,
   favourite: i === 0,
-  ratedAt: i < 10 ? '2026-01-02T03:04:05.000Z' : (null as string | null),
+  ratedAt: i < 10 ? '2026-01-02T03:04:05.000Z' : null,
 }));
 
 class Api {
@@ -41,7 +42,7 @@ class Api {
       return existsSync(path) ? r.fulfill({ path }) : r.fulfill({ status: 404 });
     });
     await page.route('https://i.scdn.co/**', r => r.fulfill({ contentType: 'image/svg+xml', body: COVER }));
-    await page.route('**/api/me', r => r.fulfill({ json: { canWrite: true, loginUrl: '/login' } }));
+    await page.route('**/api/me', r => r.fulfill({ json: { user: 'me@example.com', canWrite: true, loginUrl: '/login' } satisfies Me }));
     await page.route('**/api/albums', r => r.fulfill({ status: this.readStatus, json: this.readStatus === 200 ? this.albums : {} }));
     await page.route('**/api/admin/ratings/*', async r => {
       const id = Number(r.request().url().split('/').pop());
@@ -52,7 +53,7 @@ class Api {
       const a = this.albums[id - 1];
       if (body) Object.assign(a, body, body.rating && { ratedAt: new Date().toISOString() });
       else Object.assign(a, { rating: null, ratedAt: null });
-      return r.fulfill({ json: { rating: a.rating, favourite: a.favourite, ratedAt: a.ratedAt } });
+      return r.fulfill({ json: { rating: a.rating, favourite: a.favourite, ratedAt: a.ratedAt } satisfies RatingRow });
     });
   }
 }

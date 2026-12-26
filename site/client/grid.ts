@@ -1,7 +1,7 @@
 // The album grid: one tile per album, made once and then put in whatever order it's given. Also the
 // badges, the covers fading in, the first row's reflection behind the status bar, and keyboard moves.
 import type { Album } from './albums';
-import { $, el, icon } from './util';
+import { $, el, icon, modified } from './util';
 import type { Divider } from './view';
 
 const link = (li: Element) => li.firstElementChild as HTMLAnchorElement;
@@ -224,7 +224,7 @@ export function createGrid(albums: Album[], onOpen: (a: Album) => void) {
   });
   grid.addEventListener('keydown', e => {
     const li = tileOf(e.target);
-    if (!li || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    if (!li || modified(e) || e.shiftKey) return;
     const moves: Record<string, () => HTMLLIElement | null> = {
       ArrowRight: () => step(li, 1), ArrowLeft: () => step(li, -1), ArrowDown: () => vertical(li, 1),
       ArrowUp: () => vertical(li, -1), Home: firstTile, End: lastTile,
@@ -242,7 +242,7 @@ export function createGrid(albums: Album[], onOpen: (a: Album) => void) {
   grid.addEventListener('click', e => {
     const li = (e.target as Element).closest('a')?.closest('li');
     const a = li && albumOf.get(li);
-    if (!a || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button) return;
+    if (!a || modified(e) || e.shiftKey || e.button) return;
     e.preventDefault();
     onOpen(a);
   });
@@ -271,9 +271,9 @@ export function createGrid(albums: Album[], onOpen: (a: Album) => void) {
       return !!li;
     },
     /** Focus the tab stop. False if there are no tiles. */
-    focusCurrent() {
+    focusCurrent(options?: FocusOptions) {
       const li = rove || firstTile();
-      if (li) focus(li);
+      if (li) focus(li, options);
       return !!li;
     },
     /** The cover a tile is showing, which the browser already has. */

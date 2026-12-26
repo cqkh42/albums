@@ -3,8 +3,8 @@
 // <dialog> it lives in, and handles the URL and stepping between albums.
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { Album } from './albums';
-import { canWrite, change, current, loginUrl, note, say, signInTo, version } from './ratings';
-import { longDate, minutes } from './util';
+import { canWrite, change, changed, clearMessages, current, failures, loginUrl, savedNote, signInTo } from './ratings';
+import { longDate, minutes, modified } from './util';
 
 const Star = ({ size, class: cls }: { size: number; class?: string }) => (
   <svg width={size} height={size} class={cls} aria-hidden="true"><use href="#i-star" /></svg>
@@ -22,14 +22,31 @@ const SignIn = () => loginUrl.value && (
   <>{' '}<a class="text-text underline" href={signInTo(location.pathname + location.search + location.hash)}>Sign in</a></>
 );
 
-/** A save that failed after its card was closed, which would otherwise undo the rating without a word. */
-export function Toast() {
-  const { text, kind, signIn } = note.value;
-  if (current.value || kind !== 'err') return null;
+/** "Radiohead", "Radiohead and Blur", "Radiohead, Blur and 3 more". */
+const names = new Intl.ListFormat('en-GB');
+const listed = (titles: string[]) => names.format(titles.length > 3 ? [...titles.slice(0, 2), `${titles.length - 2} more`] : titles);
+
+/** What couldn't be saved, and why. In the card, a failure of its own album needs no name. */
+function Failures() {
+  const all = failures.value;
+  if (!all.length) return null;
+  const own = all.length === 1 && all[0].album === current.value;
+  // One reason is enough; an expired sign-in is the one to act on.
+  const { reason, signIn } = all.find(f => f.signIn) ?? all[all.length - 1];
+  return (
+    <p class="m-0 font-medium text-error">
+      Couldn't save{own ? '' : ` your change${all.length > 1 ? 's' : ''} to ${listed(all.map(f => f.album.title))}`}. {reason}{signIn && <SignIn />}
+    </p>
+  );
+}
+
+/** Saves that failed with no card open, which would otherwise undo the change without a word. */
+export function Toast({ onDismiss }: { onDismiss: () => void }) {
+  if (current.value || !failures.value.length) return null;
   return (
     <div class="flex items-center gap-3 rounded-xl border border-line bg-card py-2 pr-2 pl-4 text-[13px] shadow-[0_10px_30px_-8px_rgba(0,0,0,.8)]">
-      <p class="m-0 font-medium text-error">{text}{signIn && <SignIn />}</p>
-      <button type="button" class={`${linkish} flex-none px-2 py-1.5`} onClick={() => say('')}>Dismiss</button>
+      <Failures />
+      <button type="button" class={`${linkish} flex-none px-2 py-1.5`} onClick={() => { clearMessages(); onDismiss(); }}>Dismiss</button>
     </div>
   );
 }
@@ -58,7 +75,7 @@ export function Card({ dialog, coverOf }: { dialog: HTMLDialogElement; coverOf: 
 }
 
 function Details({ album, dialog, coverOf }: { album: Album; dialog: HTMLDialogElement; coverOf: CoverOf }) {
-  version.value; // redraw when any rating changes
+  changed.value; // redraw when any rating changes
   const { rating, favourite, ratedAt } = album;
   const edit = canWrite.value;
   const [cover, setCover] = useCover(album, coverOf);
@@ -106,7 +123,7 @@ function Details({ album, dialog, coverOf }: { album: Album; dialog: HTMLDialogE
     if (n && n !== rating) change(album, { rating: n, favourite, ratedAt: new Date().toISOString() });
   };
   const onStarKey = (e: KeyboardEvent, at: number) => {
-    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    if (modified(e)) return;
     const moves: Record<string, number> = { ArrowRight: at + 1, ArrowUp: at + 1, ArrowLeft: at - 1, ArrowDown: at - 1, Home: 1, End: 5 };
     if (!(e.key in moves)) return;
     e.preventDefault();
@@ -117,7 +134,6 @@ function Details({ album, dialog, coverOf }: { album: Album; dialog: HTMLDialogE
 
   const when = rating && ratedAt ? new Date(ratedAt) : null;
   const meta = [album.artist, album.year, album.durationMs && minutes(album.durationMs)].filter(Boolean).join(' · ');
-  const n = note.value;
 
   return (
     <div class="d-root">
@@ -189,9 +205,10 @@ function Details({ album, dialog, coverOf }: { album: Album; dialog: HTMLDialogE
         </div>
 
         {/* Always in the page, so screen readers hear "Saved" and errors as they appear. */}
-        <p class={`-mt-1 mb-0 text-[12.5px] transition-opacity duration-300 empty:hidden ${n.kind === 'err' ? 'font-medium text-error' : 'text-muted'} ${n.fading ? 'opacity-0' : ''}`} aria-live="polite">
-          {n.text}{n.signIn && <SignIn />}
-        </p>
+        <div class="-mt-1 text-[12.5px] empty:hidden" aria-live="polite">
+          <Failures />
+          {savedNote.value && <p class={`m-0 text-muted transition-opacity duration-300 ${savedNote.value === 'fading' ? 'opacity-0' : ''}`}>Saved</p>}
+        </div>
 
         <div class="flex min-h-5 items-center justify-between gap-3 text-[13px]">
           <div>
