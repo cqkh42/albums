@@ -5,14 +5,13 @@ import { Hono } from 'hono';
 import { html } from 'hono/html';
 import { HTTPException } from 'hono/http-exception';
 import { secureHeaders } from 'hono/secure-headers';
+import { ALBUMS_EDGE_TTL, type AlbumRow, type Me, type RatingRow } from './api';
 import { accessConfig, accessUser, devWrites, requireAccess } from './auth';
 import type { AppEnv } from './env';
 import { albumLists, albums, lists, ratings } from './schema';
 import { albumIdParam, listQuery, ratingBody } from './validation';
 
 const DEFAULT_LIST = '1001albums';
-/** How long the edge keeps /api/albums. A write clears it in the writer's data centre at once. */
-const ALBUMS_EDGE_TTL = 60;
 
 /** Turn a failed Zod check into a 400 with the issues listed. */
 const invalid = (result: { success: boolean; error?: { issues: unknown[] } }) => {
@@ -36,7 +35,7 @@ const ratingOf = async (db: DrizzleD1Database, albumId: number) => {
     .from(albums)
     .leftJoin(ratings, eq(ratings.albumId, albums.id))
     .where(eq(albums.id, albumId));
-  return row && { ...row, favourite: Boolean(row.favourite) };
+  return row && ({ ...row, favourite: Boolean(row.favourite) } satisfies RatingRow);
 };
 
 /** The edge-cache key for one list's albums, independent of the query string the page used. */
@@ -58,7 +57,7 @@ const api = new Hono<AppEnv>()
     const db = drizzle(c.env.DB);
     const [list] = await db.select({ id: lists.id }).from(lists).where(eq(lists.slug, slug));
     if (!list) return c.json({ error: 'No such list' }, 404);
-    const rows = await db
+    const rows: AlbumRow[] = await db
       .select({
         id: albums.id,
         spotifyId: albums.spotifyId,
@@ -90,7 +89,7 @@ const api = new Hono<AppEnv>()
   .get('/me', async (c) => {
     const user = await accessUser(c);
     return c.json(
-      { user: user ?? null, canWrite: Boolean(user) || devWrites(c), loginUrl: accessConfig(c.env) ? '/login' : null },
+      { user: user ?? null, canWrite: Boolean(user) || devWrites(c), loginUrl: accessConfig(c.env) ? '/login' : null } satisfies Me,
       200,
       { 'Cache-Control': 'private, no-store' },
     );

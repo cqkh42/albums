@@ -1,6 +1,6 @@
 name: CI
 
-# Checks every pull request and push to main: types, schema/migration drift, Worker tests, and that the page builds and the Worker bundles;
+# Checks every pull request and push to main: types, schema/migration drift, Worker tests, that the page builds and the Worker bundles, and the page in a browser;
 # and for the Python sync scripts, lint, formatting and tests.
 on:
   pull_request:
@@ -30,6 +30,10 @@ jobs:
         run: |
           npm run build
           npx wrangler deploy --dry-run --outdir /tmp/worker-bundle
+      - name: The page works in a browser
+        run: |
+          npx playwright install --with-deps chromium
+          npm run test:page
 
   python:
     runs-on: ubuntu-latest

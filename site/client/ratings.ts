@@ -1,68 +1,53 @@
-// Ratings: what each tile holds, the badge on it, saving changes to the Worker, and the shared
-// state the card draws from. A tile's rating lives in its data-* attributes, so sorting and the
-// Show filter can read it straight off the grid.
+// Ratings: changing an album's, saving it to the Worker, and the shared state the card draws from.
 import { batch, signal } from '@preact/signals';
-import { icon, el } from './util';
+import { type Album, type Rating, toRating } from './albums';
 
-export interface Rating { rating: number; favourite: boolean; ratedAt: string | null }
-
-/** The tile whose card is open, or null. */
-export const current = signal<HTMLLIElement | null>(null);
-/** 'loading' until the albums arrive, then 'ok' or 'failed'. */
-export const api = signal<'loading' | 'ok' | 'failed'>('loading');
+/** The album whose card is open, or null. */
+export const current = signal<Album | null>(null);
 /** Whether this visitor can rate (signed in through Cloudflare Access). */
 export const canWrite = signal(false);
 /** Where to sign in, or null until /api/me has said (or if sign-in isn't set up). */
 export const loginUrl = signal<string | null>(null);
 /** The sign-in link that comes back to `view`, a path on this site. */
 export const signInTo = (view: string) => `${loginUrl.value}?to=${encodeURIComponent(view)}`;
-/** Bumped whenever any tile's rating changes, so the card redraws. */
-export const version = signal(0);
-/** The line under the stars: "Saved", or why a save failed. */
-export const note = signal<{ text: string; kind?: 'ok' | 'err'; fading?: boolean; signIn?: boolean }>({ text: '' });
+/** The albums whose ratings changed in the latest change. A new list each time, so reading it redraws. */
+export const changed = signal<readonly Album[]>([]);
+
+/* ---------- Messages ---------- */
+
+/** The quiet "Saved" under the stars, which fades away on its own. */
+export const savedNote = signal<'shown' | 'fading' | null>(null);
+/** Changes that couldn't be saved, until they've been seen: in the card, or as a toast when none is open. */
+export const failures = signal<readonly { album: Album; reason: string; signIn: boolean }[]>([]);
 
 let noteTimer = 0;
-export function say(text: string, kind?: 'ok' | 'err', signIn = false) {
+function hideSaved() {
   clearTimeout(noteTimer);
-  note.value = { text, kind, signIn };
-  // A quiet "Saved" that fades away on its own.
-  if (kind === 'ok') {
-    noteTimer = window.setTimeout(() => {
-      note.value = { text, kind, fading: true };
-      noteTimer = window.setTimeout(() => { if (note.value.text === text) say(''); }, 400);
-    }, 1400);
-  }
+  savedNote.value = null;
 }
-
-export const readLocal = (li: HTMLElement): Rating => ({
-  rating: +(li.dataset.rating || 0),
-  favourite: !!li.dataset.fav,
-  ratedAt: li.dataset.ratedAt || null,
-});
-
-/** Store a rating on its tile. The stars and the favourite flag are independent: either can be set alone. */
-export function setLocal(li: HTMLElement, r: Partial<Rating> | null) {
-  const rating = Number.isInteger(r?.rating) && (r?.rating as number) >= 1 && (r?.rating as number) <= 5 ? (r?.rating as number) : 0;
-  if (rating) {
-    li.dataset.rating = String(rating);
-    if (typeof r?.ratedAt === 'string') li.dataset.ratedAt = r.ratedAt; else delete li.dataset.ratedAt;
-  } else {
-    delete li.dataset.rating; delete li.dataset.ratedAt;
-  }
-  if (r?.favourite) li.dataset.fav = '1'; else delete li.dataset.fav;
-  paint(li);
-  version.value++;
+function showSaved() {
+  hideSaved();
+  savedNote.value = 'shown';
+  noteTimer = window.setTimeout(() => {
+    savedNote.value = 'fading';
+    noteTimer = window.setTimeout(hideSaved, 400);
+  }, 1400);
 }
+export function clearMessages() {
+  hideSaved();
+  failures.value = [];
+}
+const forget = (a: Album) => { if (failures.value.some(f => f.album === a)) failures.value = failures.value.filter(f => f.album !== a); };
 
-// The badge in the corner of a rated or favourite tile.
-function paint(li: HTMLElement) {
-  li.querySelector('.badge')?.remove();
-  const r = readLocal(li);
-  if (!r.rating && !r.favourite) return;
-  const seen = el('span', {}, !!r.rating && icon('star', 11, 'star'), !!r.rating && String(r.rating), r.favourite && icon('heart', 11, 'fav'));
-  seen.setAttribute('aria-hidden', 'true');
-  const said = el('span', { className: 'sr', textContent: r.rating ? `Rated ${r.rating} of 5${r.favourite ? ', a favourite' : ''}` : 'A favourite' });
-  li.append(el('span', { className: 'badge' }, seen, said));
+/* ---------- Ratings ---------- */
+
+/** A copy of an album's rating. */
+export const ratingOf = ({ rating, favourite, ratedAt }: Album): Rating => ({ rating, favourite, ratedAt });
+
+/** Set ratings here, without saving them. The stars and the favourite flag are independent: either can be set alone. */
+function setLocal(ratings: (readonly [Album, Rating])[]) {
+  for (const [a, r] of ratings) Object.assign(a, r);
+  changed.value = ratings.map(([a]) => a);
 }
 
 /* ---------- Saving ---------- */
@@ -72,26 +57,21 @@ function paint(li: HTMLElement) {
 // change; if a save fails and nothing newer has been asked for, it goes back to what the server
 // last confirmed.
 interface Saves { confirmed: Rating; seq: number; busy: boolean; endedAt: number }
-const saves = new Map<string, Saves>();
-let afterChange = () => {};
-/** What to run when any rating changes (the grid refilters and moves its divider). */
-export const onChange = (fn: () => void) => { afterChange = fn; };
+const saves = new Map<number, Saves>();
 
-export function change(li: HTMLElement, next: Rating | null) {
-  const id = li.dataset.id;
-  if (!id) return;
-  let s = saves.get(id);
+export function change(a: Album, next: Rating) {
+  let s = saves.get(a.id);
   if (!s) {
-    s = { confirmed: readLocal(li), seq: 0, busy: false, endedAt: 0 };
-    saves.set(id, s);
+    s = { confirmed: ratingOf(a), seq: 0, busy: false, endedAt: 0 };
+    saves.set(a.id, s);
   }
   s.seq++;
   batch(() => {
-    setLocal(li, next);
-    if (li === current.value) say('');
+    setLocal([[a, next]]);
+    forget(a); // it's being tried again
+    if (a === current.value) hideSaved();
   });
-  afterChange();
-  flush(li, s);
+  flush(a, s);
 }
 
 /** Whether any change is still on its way to the server. */
@@ -101,20 +81,15 @@ export const saving = () => [...saves.values()].some(s => s.busy);
  * Take in ratings fetched again from the server, which may be as old as `asOf`. An album being saved, or
  * saved since then, keeps what it has: the fetched copy could predate the save.
  */
-export function refresh(fetched: Iterable<[HTMLElement, Rating]>, asOf: number) {
-  let changed = false;
-  batch(() => {
-    for (const [li, r] of fetched) {
-      const s = saves.get(li.dataset.id || '');
-      if (s && (s.busy || s.endedAt >= asOf)) continue;
-      if (s) s.confirmed = r;
-      const have = readLocal(li);
-      if (have.rating === r.rating && have.favourite === r.favourite && have.ratedAt === r.ratedAt) continue;
-      setLocal(li, r);
-      changed = true;
-    }
-  });
-  if (changed) afterChange();
+export function refresh(fetched: Iterable<readonly [Album, Rating]>, asOf: number) {
+  const news: (readonly [Album, Rating])[] = [];
+  for (const [a, r] of fetched) {
+    const s = saves.get(a.id);
+    if (s && (s.busy || s.endedAt >= asOf)) continue;
+    if (s) s.confirmed = r;
+    if (a.rating !== r.rating || a.favourite !== r.favourite || a.ratedAt !== r.ratedAt) news.push([a, r]);
+  }
+  if (news.length) setLocal(news);
 }
 
 type Request = { method: 'DELETE' } | { method: 'PUT'; body: Partial<Pick<Rating, 'rating' | 'favourite'>> };
@@ -131,14 +106,16 @@ function request(want: Rating, have: Rating): Request | null {
 
 class SaveError extends Error {}
 class SignedOut extends SaveError {}
-async function send(id: string, req: Request, have: Rating): Promise<Rating> {
+async function send(id: number, req: Request, have: Rating): Promise<Rating> {
   const body = req.method === 'PUT' ? req.body : null;
-  const res = await fetch(`/api/admin/ratings/${encodeURIComponent(id)}`, {
+  const res = await fetch(`/api/admin/ratings/${id}`, {
     method: req.method,
     headers: body ? { 'content-type': 'application/json', accept: 'application/json' } : { accept: 'application/json' },
     body: body ? JSON.stringify(body) : undefined,
     // An expired Access session answers with a redirect to the sign-in page; don't follow it.
     redirect: 'manual',
+    // Let it finish if the app is closed straight after a tap.
+    keepalive: true,
   });
   if (res.type === 'opaqueredirect' || res.status === 401 || res.status === 403) {
     throw new SignedOut('Your sign-in has expired.');
@@ -148,23 +125,21 @@ async function send(id: string, req: Request, have: Rating): Promise<Rating> {
     throw new SaveError(typeof detail.error === 'string' ? detail.error : res.statusText || `HTTP ${res.status}`);
   }
   if (req.method === 'DELETE') return { ...have, rating: 0, ratedAt: null };
-  const r = await res.json();
-  return { rating: r.rating ?? 0, favourite: !!r.favourite, ratedAt: r.ratedAt ?? null };
+  return toRating(await res.json());
 }
 
-async function flush(li: HTMLElement, s: Saves) {
+async function flush(a: Album, s: Saves) {
   if (s.busy) return;
   s.busy = true;
   let error: unknown = null;
-  const id = li.dataset.id as string;
   // Send until the server agrees with the screen. Clearing the stars and the favourite together takes two
   // requests; past that, rounds with no newer change mean the server won't agree, so stop.
   for (let quiet = 0; quiet < 2; ) {
-    const req = request(readLocal(li), s.confirmed);
+    const req = request(ratingOf(a), s.confirmed);
     if (!req) break;
     const seq = s.seq;
     try {
-      s.confirmed = await send(id, req, s.confirmed);
+      s.confirmed = await send(a.id, req, s.confirmed);
     } catch (err) {
       console.warn('Could not save the rating', err);
       if (s.seq === seq) { error = err; break; } // nothing newer: give up and revert
@@ -175,11 +150,9 @@ async function flush(li: HTMLElement, s: Saves) {
   s.busy = false;
   s.endedAt = Date.now();
   // Show what the server holds: its timestamps on success, the last confirmed value on failure.
-  setLocal(li, s.confirmed);
-  afterChange();
-  if (li !== current.value) return;
+  setLocal([[a, s.confirmed]]);
   if (error) {
-    say(error instanceof SaveError ? `Couldn't save. ${error.message.replace(/\.?$/, '.')}`
-      : "Couldn't save. Check your connection and try again.", 'err', error instanceof SignedOut);
-  } else say('Saved', 'ok');
+    const reason = error instanceof SaveError ? error.message.replace(/\.?$/, '.') : 'Check your connection and try again.';
+    failures.value = [...failures.value, { album: a, reason, signIn: error instanceof SignedOut }];
+  } else if (a === current.value) showSaved();
 }

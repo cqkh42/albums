@@ -6,17 +6,23 @@ A grid of every album cover in the [1001 Albums Generator](https://1001albumsgen
 
 - `site/`: the page, built by [Astro](https://astro.build) into `_site/` (`npm run build`), styled with [Tailwind](https://tailwindcss.com).
   - `pages/index.astro` and `components/Bar.astro`: the page shell and the bar of controls.
-  - `client/main.ts`: draws the tiles from `/api/albums`, so the page needs no rebuild when the albums change; sorting, search, zoom, keyboard moves and the URL.
-  - `client/Card.tsx`: the album card, a [Preact](https://preactjs.com) component; `client/ratings.ts` holds the ratings and saves changes.
+  - `client/main.ts`: loads the albums from `/api/albums` (so the page needs no rebuild when they change), and keeps the view, the bar and the URL in step. The rest of `client/` is:
+    - `albums.ts` and `view.ts`: the albums as a plain list, and sorting, filtering and searching it. These never touch the page, and are tested in `view.test.ts`.
+    - `grid.ts`: the tiles, drawn in the order it's given, and keyboard moves between them.
+    - `bar.ts`: the order buttons, the size slider, folding away, and staying clear of a phone's keyboard.
+    - `dialog.ts` and `Card.tsx`: the album card, a [Preact](https://preactjs.com) component, and opening, closing and linking to it.
+    - `ratings.ts`: changes ratings and saves them. `account.ts` handles signing in, and `refresh.ts` fetches the ratings again when the app is reopened.
   - `styles/global.css`: colours and fonts (Tailwind's `@theme`), and the few styles utilities can't express.
   - `pages/manifest.webmanifest.ts` and `public/icons/`: let the site be added to a phone's home screen as an app (on iPhone, Share → Add to Home Screen; the icon there is `assets/apple-touch-icon.png`). There is no service worker, so it needs a connection.
-  - `public/_headers`: the CSP, `nosniff`, and caching. The CSP allows no inline script or style, so the page uses no Astro islands: `main.ts` mounts the card itself.
+  - `public/_headers`: the CSP, `nosniff`, and caching. The CSP allows no inline script or style, so the page uses no Astro islands: `dialog.ts` mounts the card itself.
 - `src/`: the Worker. [Hono](https://hono.dev) serves `/api/*` and `/login`; everything else is the static grid.
   - `schema.ts`: the D1 tables, defined with [Drizzle](https://orm.drizzle.team). The single source of truth for the database.
+  - `api.ts`: the types of what the API sends, shared with the page and its tests.
   - `validation.ts`: request validation with Zod.
   - `auth.ts`: the Cloudflare Access JWT check.
 - `migrations/`: SQL migrations generated from `schema.ts` by drizzle-kit.
 - `test/`: Worker tests (Vitest in the Workers runtime, on a local D1 with the migrations applied).
+- `e2e/`: browser tests of the built page (Playwright, with a stand-in API).
 - `scripts/sync_sql.py`: downloads the 1001 pool and project and syncs albums, stats and 1001 ratings into D1.
 - `scripts/fetch_links.py`: finds Wikipedia links (Wikidata, then the 1001 album pages) for albums in D1 without one.
 - `scripts/fetch_durations.py`: sums album track lengths from the Spotify Web API for albums in D1 without one.
@@ -84,9 +90,10 @@ echo "ALLOW_UNAUTHENTICATED_WRITES=true" > .dev.vars
 npm run db:migrate:local
 D1_LOCAL=1 python3 scripts/sync_sql.py   # fills the local database from the 1001 API
 npm run build && npm run dev
-npm test           # Worker tests
+npm test           # Worker tests, and the page's sorting and search
+npm run test:page  # the built page in Chromium (once: npx playwright install chromium)
 npm run typecheck
-npm run lint       # Biome, for src/, test/ and site/client/
+npm run lint       # Biome, for src/, test/, e2e/ and site/client/
 pip install ruff==0.16.9 pytest==9.1.1
 pytest && ruff check && ruff format --check   # sync script tests and lint
 ```
