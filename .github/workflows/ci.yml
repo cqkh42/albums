@@ -1,6 +1,6 @@
 name: CI
 
-# Checks every pull request and push to main: types, schema/migration drift, Worker tests, and that the page builds and the Worker bundles;
+# Checks every pull request and push to main: types, schema/migration drift, Worker and page tests, and that the page builds and the Worker bundles;
 # and for the Python sync scripts, lint, formatting and tests.
 on:
   pull_request:
