@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { type Album, type Row, tidyRating, toAlbums } from './albums';
-import { arrange, divide, readView, type Sort, select, writeView } from './view';
+import { albumHash, albumIdIn, arrange, divide, readView, type Sort, select, writeView } from './view';
 
-const row = (title: string, artist: string, more: Partial<Row> = {}): Row => ({ title, artist, ...more });
+const row = (title: string, artist: string, more: Partial<Row> = {}): Row => ({ id: 1, title, artist, ...more });
 const titles = (albums: Album[]) => albums.map(a => a.title);
 const sorted = (rows: Row[], sort: Sort, ascending = true) => titles(arrange(toAlbums(rows), { sort, ascending }));
 
@@ -92,16 +92,19 @@ describe('the URL', () => {
   });
 });
 
-describe('albums from the API', () => {
-  it('gives each album its own slug', () => {
-    const at = (s: string) => `https://1001albumsgenerator.com/albums/x/${s}`;
-    const albums = toAlbums([
-      row('Rumours', 'Fleetwood Mac', { url: at('rumours') }), row('Third', 'Portishead', { url: at('third') }),
-      row('Third', 'Soft Machine', { url: at('third') }), row('Third', 'Soft Machine', { url: at('third'), spotifyId: 'Sp3' }),
-    ]);
-    expect(albums.map(a => a.slug)).toEqual(['rumours', 'third-portishead', 'third-soft-machine', 'sp3']);
+describe('album links', () => {
+  it('reads back the id, whatever the title', () => {
+    expect(albumHash({ id: 12, title: "Sgt. Pepper's" })).toBe('#album/12-sgt-peppers');
+    for (const title of ['Rumours', '1999', '( )', 'Ágætis byrjun', '風街ろまん']) expect(albumIdIn(albumHash({ id: 7, title }))).toBe(7);
+    expect(albumIdIn('#album/12')).toBe(12);
   });
 
+  it('ignores anything else', () => {
+    for (const hash of ['', '#album/', '#album/rumours', '#album/12x', '#grid', '#album/%E0%A4%A']) expect(albumIdIn(hash)).toBeNull();
+  });
+});
+
+describe('albums from the API', () => {
   it('drops links and covers on hosts it does not expect, and sorts covers by size', () => {
     const [a] = toAlbums([row('x', 'y', {
       url: 'https://evil.example/', wikipediaUrl: 'http://en.wikipedia.org/wiki/X',

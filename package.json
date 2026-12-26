@@ -5,12 +5,13 @@
   "scripts": {
     "build": "astro build",
     "dev": "wrangler dev",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p test && tsc --noEmit -p site",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p test && tsc --noEmit -p site && tsc --noEmit -p e2e",
     "db:generate": "drizzle-kit generate",
     "db:migrate:local": "wrangler d1 migrations apply albums --local",
     "db:migrate:remote": "wrangler d1 migrations apply albums --remote",
     "db:sync-sql": "python3 scripts/sync_sql.py",
     "test": "vitest run",
+    "test:page": "playwright test",
     "lint": "biome lint"
   },
   "dependencies": {
@@ -24,6 +25,7 @@
     "@biomejs/biome": "^2.6.10",
     "@cloudflare/vitest-plugin": "^1.10.3",
     "@cloudflare/workers-types": "^5.20261203.1",
+    "@playwright/test": "^1.63.0",
     "@preact/signals": "^2.11.4",
     "@tailwindcss/vite": "^4.3.5",
     "@types/node": "^26.6.11",

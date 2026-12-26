@@ -41,6 +41,8 @@ import { name } from '../name';
   </main>
   <!-- The card's contents are a Preact component (site/client/Card.tsx), drawn when it first opens. -->
   <dialog id="card" class="m-auto max-w-none overflow-x-hidden overflow-y-auto overscroll-contain rounded-2xl border border-line bg-card p-0 text-text shadow-[0_30px_80px_-20px_rgba(0,0,0,.8)]" aria-labelledby="d-title" tabindex="-1"></dialog>
+  <!-- A failed save, when there's no card open to say so. In the page from the start, so screen readers hear it. -->
+  <div id="toast" role="alert"></div>
   <script src="../client/main.ts"></script>
 </body>
 </html>

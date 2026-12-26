@@ -6,9 +6,7 @@ export interface Rating { rating: number; favourite: boolean; ratedAt: string | 
 
 /** An album. Its rating (0 for none) changes as it's rated: see ratings.ts. */
 export interface Album extends Rating {
-  id: number | null;
-  /** A readable, stable id for its #album/<slug> link. */
-  slug: string;
+  id: number;
   spotifyId: string | null;
   title: string;
   artist: string;
@@ -23,7 +21,7 @@ export interface Album extends Rating {
 
 /** An album as the API sends it. */
 export interface Row {
-  id?: number;
+  id: number;
   spotifyId?: string | null;
   title: string;
   artist: string;
@@ -47,29 +45,9 @@ export function tidyRating(r: { rating?: number | null; favourite?: boolean; rat
   return { rating, favourite: !!r?.favourite, ratedAt: rating && typeof r?.ratedAt === 'string' ? r.ratedAt : null };
 }
 
-const slugify = (s: unknown) => String(s || '').normalize('NFKD').replace(/[\u0080-\uffff]/g, '').toLowerCase()
-  .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
-
-// The 1001 slug ("rumours", the end of its 1001 page URL), with the artist added where two albums share one
-// ("third-portishead").
-function slugs(rows: Row[]) {
-  const base = rows.map(a => slugify((a.url || '').split('/').pop() || a.title) || slugify(a.spotifyId));
-  const counts = new Map<string, number>();
-  for (const b of base) counts.set(b, (counts.get(b) || 0) + 1);
-  const seen = new Set<string>();
-  return rows.map((a, i) => {
-    let s = counts.get(base[i]) === 1 ? base[i] : `${base[i]}-${slugify(a.artist)}`.replace(/^-+|-+$/g, '');
-    if (seen.has(s)) s = slugify(a.spotifyId) || `${s}-${seen.size}`; // same title, same artist
-    seen.add(s);
-    return s;
-  });
-}
-
 export function toAlbums(rows: Row[]): Album[] {
-  const names = slugs(rows);
-  return rows.map((a, i) => ({
-    id: Number.isInteger(a.id) ? (a.id as number) : null,
-    slug: names[i],
+  return rows.map(a => ({
+    id: a.id,
     spotifyId: /^[A-Za-z0-9]+$/.test(a.spotifyId || '') ? (a.spotifyId as string) : null,
     title: a.title,
     artist: a.artist,
@@ -93,5 +71,5 @@ export async function getJson<T>(u: string): Promise<T> {
 export async function fetchRows() {
   const got = await getJson<unknown>('/api/albums');
   if (!Array.isArray(got)) throw new Error('/api/albums: not a list');
-  return got.filter((a): a is Row => a && typeof a.title === 'string' && typeof a.artist === 'string');
+  return got.filter((a): a is Row => a && Number.isInteger(a.id) && typeof a.title === 'string' && typeof a.artist === 'string');
 }

@@ -3,7 +3,7 @@
 // <dialog> it lives in, and handles the URL and stepping between albums.
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { Album } from './albums';
-import { api, canWrite, change, current, loginUrl, note, signInTo, version } from './ratings';
+import { canWrite, change, current, loginUrl, note, say, signInTo, version } from './ratings';
 import { longDate, minutes } from './util';
 
 const Star = ({ size, class: cls }: { size: number; class?: string }) => (
@@ -16,6 +16,23 @@ const Heart = () => (
 const roundButton = 'grid size-10 flex-none place-items-center rounded-full transition-[background,transform] duration-[120ms] ease-out hover:bg-control active:scale-90';
 const iconButton = 'grid size-10 place-items-center rounded-[10px] p-0 transition-[color,background,transform] duration-[120ms] ease-out';
 const linkish = 'p-0 whitespace-nowrap text-muted underline hover:text-text';
+
+// A home screen app has no reload button, so an expired sign-in offers the way back in right there.
+const SignIn = () => loginUrl.value && (
+  <>{' '}<a class="text-text underline" href={signInTo(location.pathname + location.search + location.hash)}>Sign in</a></>
+);
+
+/** A save that failed after its card was closed, which would otherwise undo the rating without a word. */
+export function Toast() {
+  const { text, kind, signIn } = note.value;
+  if (current.value || kind !== 'err') return null;
+  return (
+    <div class="flex items-center gap-3 rounded-xl border border-line bg-card py-2 pr-2 pl-4 text-[13px] shadow-[0_10px_30px_-8px_rgba(0,0,0,.8)]">
+      <p class="m-0 font-medium text-error">{text}{signIn && <SignIn />}</p>
+      <button type="button" class={`${linkish} flex-none px-2 py-1.5`} onClick={() => say('')}>Dismiss</button>
+    </div>
+  );
+}
 
 type CoverOf = (a: Album) => string | null;
 
@@ -37,13 +54,13 @@ function useCover(album: Album, coverOf: CoverOf) {
 
 export function Card({ dialog, coverOf }: { dialog: HTMLDialogElement; coverOf: CoverOf }) {
   const album = current.value;
-  return album ? <Details album={album} dialog={dialog} coverOf={coverOf} key={album.slug} /> : null;
+  return album ? <Details album={album} dialog={dialog} coverOf={coverOf} key={album.id} /> : null;
 }
 
 function Details({ album, dialog, coverOf }: { album: Album; dialog: HTMLDialogElement; coverOf: CoverOf }) {
   version.value; // redraw when any rating changes
   const { rating, favourite, ratedAt } = album;
-  const edit = canWrite.value && album.id !== null;
+  const edit = canWrite.value;
   const [cover, setCover] = useCover(album, coverOf);
   const [confirming, setConfirming] = useState(false);
   const [hover, setHover] = useState(0);
@@ -100,7 +117,7 @@ function Details({ album, dialog, coverOf }: { album: Album; dialog: HTMLDialogE
 
   const when = rating && ratedAt ? new Date(ratedAt) : null;
   const meta = [album.artist, album.year, album.durationMs && minutes(album.durationMs)].filter(Boolean).join(' · ');
-  const n = note.value.text ? note.value : api.value === 'failed' ? { text: "Ratings couldn't be loaded just now." } : null;
+  const n = note.value;
 
   return (
     <div class="d-root">
@@ -130,57 +147,50 @@ function Details({ album, dialog, coverOf }: { album: Album; dialog: HTMLDialogE
           </div>
         </div>
 
-        {api.value !== 'failed' && (
-          // Until the ratings arrive the row keeps its place, so nothing jumps when they do.
-          <div class={`grid gap-0.5 ${api.value === 'loading' ? 'invisible' : ''}`}>
-            <div class="flex min-h-10 items-center justify-between gap-3">
-              {edit ? (
-                // Pull the stars left so the first star lines up with the title, not its 40px tap box.
-                <div class={`stars-edit -ml-2.5 flex gap-0.5 ${settled ? 'settled' : ''}`} role="radiogroup" aria-label="Your rating"
-                  onMouseOver={e => {
-                    const at = +((e.target as Element).closest('button')?.dataset.star || 0);
-                    if (at !== hover) setSettled(false);
-                    setHover(at);
-                  }}
-                  onMouseLeave={() => { setSettled(false); setHover(0); }}>
-                  {[1, 2, 3, 4, 5].map(i => (
-                    <button type="button" role="radio" key={i} data-star={i} title={String(i)} aria-label={`${i} star${i > 1 ? 's' : ''}`}
-                      aria-checked={i === rating} tabIndex={i === (rating || 1) ? 0 : -1}
-                      class={`${iconButton} hover:bg-control active:scale-90 ${i <= rating ? 'on' : ''} ${i <= hover ? 'hover' : ''}`}
-                      ref={b => { starRefs.current[i - 1] = b; }}
-                      onClick={() => { setSettled(true); rate(i); }} onKeyDown={e => onStarKey(e, i)}>
-                      <Star size={26} />
-                    </button>
-                  ))}
-                </div>
-              ) : rating ? (
-                <span class="stars-view -ml-[3px] flex" role="img" aria-label={`Rated ${rating} of 5`}>
-                  {[1, 2, 3, 4, 5].map(i => <Star key={i} size={24} class={`mx-px block ${i <= rating ? 'text-gold' : 'text-off'}`} />)}
-                </span>
-              ) : (
-                <p class="m-0 text-muted">Not rated yet</p>
-              )}
-              {edit ? (
-                <button type="button" class={`${iconButton} ${favourite ? 'text-fav' : 'text-off'} hover:bg-control active:scale-90`}
-                  aria-pressed={favourite} aria-label="Favourite" title="Favourite"
-                  onClick={() => change(album, { rating, favourite: !favourite, ratedAt })}>
-                  <Heart />
-                </button>
-              ) : favourite && (
-                <span class={`${iconButton} text-fav`} role="img" aria-label="A favourite" title="A favourite"><Heart /></span>
-              )}
-            </div>
-            {when && !Number.isNaN(when.getTime()) && <p class="m-0 text-[12.5px] text-muted">Rated {longDate.format(when)}</p>}
+        <div class="grid gap-0.5">
+          <div class="flex min-h-10 items-center justify-between gap-3">
+            {edit ? (
+              // Pull the stars left so the first star lines up with the title, not its 40px tap box.
+              <div class={`stars-edit -ml-2.5 flex gap-0.5 ${settled ? 'settled' : ''}`} role="radiogroup" aria-label="Your rating"
+                onMouseOver={e => {
+                  const at = +((e.target as Element).closest('button')?.dataset.star || 0);
+                  if (at !== hover) setSettled(false);
+                  setHover(at);
+                }}
+                onMouseLeave={() => { setSettled(false); setHover(0); }}>
+                {[1, 2, 3, 4, 5].map(i => (
+                  <button type="button" role="radio" key={i} data-star={i} title={String(i)} aria-label={`${i} star${i > 1 ? 's' : ''}`}
+                    aria-checked={i === rating} tabIndex={i === (rating || 1) ? 0 : -1}
+                    class={`${iconButton} hover:bg-control active:scale-90 ${i <= rating ? 'on' : ''} ${i <= hover ? 'hover' : ''}`}
+                    ref={b => { starRefs.current[i - 1] = b; }}
+                    onClick={() => { setSettled(true); rate(i); }} onKeyDown={e => onStarKey(e, i)}>
+                    <Star size={26} />
+                  </button>
+                ))}
+              </div>
+            ) : rating ? (
+              <span class="stars-view -ml-[3px] flex" role="img" aria-label={`Rated ${rating} of 5`}>
+                {[1, 2, 3, 4, 5].map(i => <Star key={i} size={24} class={`mx-px block ${i <= rating ? 'text-gold' : 'text-off'}`} />)}
+              </span>
+            ) : (
+              <p class="m-0 text-muted">Not rated yet</p>
+            )}
+            {edit ? (
+              <button type="button" class={`${iconButton} ${favourite ? 'text-fav' : 'text-off'} hover:bg-control active:scale-90`}
+                aria-pressed={favourite} aria-label="Favourite" title="Favourite"
+                onClick={() => change(album, { rating, favourite: !favourite, ratedAt })}>
+                <Heart />
+              </button>
+            ) : favourite && (
+              <span class={`${iconButton} text-fav`} role="img" aria-label="A favourite" title="A favourite"><Heart /></span>
+            )}
           </div>
-        )}
+          {when && !Number.isNaN(when.getTime()) && <p class="m-0 text-[12.5px] text-muted">Rated {longDate.format(when)}</p>}
+        </div>
 
         {/* Always in the page, so screen readers hear "Saved" and errors as they appear. */}
-        <p class={`-mt-1 mb-0 text-[12.5px] transition-opacity duration-300 empty:hidden ${n?.kind === 'err' ? 'font-medium text-error' : 'text-muted'} ${n && 'fading' in n && n.fading ? 'opacity-0' : ''}`} aria-live="polite">
-          {n?.text}
-          {n && 'signIn' in n && n.signIn && loginUrl.value && (
-            // A home screen app has no reload button, so the way back in is right here.
-            <>{' '}<a class="text-text underline" href={signInTo(location.pathname + location.search + location.hash)}>Sign in</a></>
-          )}
+        <p class={`-mt-1 mb-0 text-[12.5px] transition-opacity duration-300 empty:hidden ${n.kind === 'err' ? 'font-medium text-error' : 'text-muted'} ${n.fading ? 'opacity-0' : ''}`} aria-live="polite">
+          {n.text}{n.signIn && <SignIn />}
         </p>
 
         <div class="flex min-h-5 items-center justify-between gap-3 text-[13px]">

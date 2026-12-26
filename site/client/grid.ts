@@ -1,4 +1,4 @@
-// The album grid: one tile per album, drawn once and then put in whatever order it's given. Also the
+// The album grid: one tile per album, made once and then put in whatever order it's given. Also the
 // badges, the covers fading in, the first row's reflection behind the status bar, and keyboard moves.
 import type { Album } from './albums';
 import { $, el, icon } from './util';
@@ -44,7 +44,6 @@ export function createGrid(albums: Album[], onOpen: (a: Album) => void) {
   const albumOf = new Map([...tiles].map(([a, li]) => [li, a]));
   const tileFor = (a: Album) => tiles.get(a) as HTMLLIElement;
   for (const [a, li] of tiles) paint(li, a);
-  grid.append(...tiles.values());
 
   /* ---------- Covers ---------- */
 
@@ -59,9 +58,6 @@ export function createGrid(albums: Album[], onOpen: (a: Album) => void) {
   const isImg = (t: EventTarget | null): t is HTMLImageElement => t instanceof HTMLImageElement;
   grid.addEventListener('load', e => { if (isImg(e.target)) e.target.classList.add('in'); }, true);
   grid.addEventListener('error', e => { if (isImg(e.target)) failed(e.target); }, true);
-  for (const img of grid.querySelectorAll('img')) {
-    if (img.complete) img.naturalWidth ? img.classList.add('in') : img.currentSrc && failed(img);
-  }
 
   // On a phone the first row starts below the status bar. Fill the space above it with that row's
   // covers, mirrored (by the CSS), so they seem to carry on up behind the clock.

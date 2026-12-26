@@ -49,7 +49,11 @@
     --safe-l: env(safe-area-inset-left, 0px);
   }
   /* Keep a tile focused from the keyboard clear of the sticky bar (--bar-h is set by the script). */
-  html { scroll-padding-top: var(--bar-h, 0px); }
+  html {
+    scroll-padding-top: var(--bar-h, 0px);
+    /* Keep room for the scrollbar, so covers don't change size when a search leaves too few to scroll. */
+    scrollbar-gutter: stable;
+  }
   body {
     background: var(--color-bg); color: var(--color-text);
     font: 14px/1.4 var(--font-sans);
@@ -219,6 +223,11 @@
   /* The Wikipedia mark's W. */
   .wiki text { font: 600 15.5px/1 "Linux Libertine", "Hoefler Text", Georgia, "Times New Roman", serif; fill: var(--color-card); }
 
+  #toast {
+    position: fixed; z-index: 3; bottom: calc(var(--safe-b) + 16px); left: 50%; transform: translateX(-50%);
+    width: max-content; max-width: min(480px, calc(100vw - 24px));
+  }
+
   .stars-edit button { color: var(--color-off); }
   .stars-edit button.on { color: var(--color-gold); }
 
@@ -248,6 +257,7 @@ header.folded .fold svg { transform: rotate(180deg); }
 @media (max-width: 600px), (max-height: 520px) {
   html { scroll-padding: var(--safe-t) 0 var(--bar-h, 0px); }
   main { padding-top: var(--safe-t); padding-bottom: var(--bar-h, 0px); }
+  #toast { bottom: calc(var(--bar-h, 0px) + 40px); } /* clear of the bar and its tab */
   header.folded ~ main { padding-bottom: calc(var(--bar-h, 0px) + 48px); }
   /* iOS 26 blurs and darkens whatever is behind the status bar, so the page adds nothing of its own (two
      lots look murky). Older versions, told apart by anchor-name, need a shade to keep the clock readable. */

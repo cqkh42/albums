@@ -4,8 +4,6 @@ import { type Album, type Rating, tidyRating } from './albums';
 
 /** The album whose card is open, or null. */
 export const current = signal<Album | null>(null);
-/** 'loading' until the albums arrive, then 'ok' or 'failed'. */
-export const api = signal<'loading' | 'ok' | 'failed'>('loading');
 /** Whether this visitor can rate (signed in through Cloudflare Access). */
 export const canWrite = signal(false);
 /** Where to sign in, or null until /api/me has said (or if sign-in isn't set up). */
@@ -14,7 +12,7 @@ export const loginUrl = signal<string | null>(null);
 export const signInTo = (view: string) => `${loginUrl.value}?to=${encodeURIComponent(view)}`;
 /** Bumped whenever any album's rating changes, so the card redraws. */
 export const version = signal(0);
-/** The line under the stars: "Saved", or why a save failed. */
+/** The line under the stars: "Saved", or why a save failed. With no card open, a failure shows as a toast. */
 export const note = signal<{ text: string; kind?: 'ok' | 'err'; fading?: boolean; signIn?: boolean }>({ text: '' });
 
 let noteTimer = 0;
@@ -52,7 +50,6 @@ let afterChange = (_changed: Album[]) => {};
 export const onChange = (fn: (changed: Album[]) => void) => { afterChange = fn; };
 
 export function change(a: Album, next: Rating) {
-  if (a.id === null) return;
   let s = saves.get(a.id);
   if (!s) {
     s = { confirmed: ratingOf(a), seq: 0, busy: false, endedAt: 0 };
@@ -64,7 +61,7 @@ export function change(a: Album, next: Rating) {
     if (a === current.value) say('');
   });
   afterChange([a]);
-  flush(a, a.id, s);
+  flush(a, s);
 }
 
 /** Whether any change is still on its way to the server. */
@@ -78,7 +75,7 @@ export function refresh(fetched: Iterable<readonly [Album, Rating]>, asOf: numbe
   const changed: Album[] = [];
   batch(() => {
     for (const [a, r] of fetched) {
-      const s = a.id === null ? undefined : saves.get(a.id);
+      const s = saves.get(a.id);
       if (s && (s.busy || s.endedAt >= asOf)) continue;
       if (s) s.confirmed = r;
       if (a.rating === r.rating && a.favourite === r.favourite && a.ratedAt === r.ratedAt) continue;
@@ -124,7 +121,7 @@ async function send(id: number, req: Request, have: Rating): Promise<Rating> {
   return { rating: r.rating ?? 0, favourite: !!r.favourite, ratedAt: r.ratedAt ?? null };
 }
 
-async function flush(a: Album, id: number, s: Saves) {
+async function flush(a: Album, s: Saves) {
   if (s.busy) return;
   s.busy = true;
   let error: unknown = null;
@@ -135,7 +132,7 @@ async function flush(a: Album, id: number, s: Saves) {
     if (!req) break;
     const seq = s.seq;
     try {
-      s.confirmed = await send(id, req, s.confirmed);
+      s.confirmed = await send(a.id, req, s.confirmed);
     } catch (err) {
       console.warn('Could not save the rating', err);
       if (s.seq === seq) { error = err; break; } // nothing newer: give up and revert
@@ -148,9 +145,10 @@ async function flush(a: Album, id: number, s: Saves) {
   // Show what the server holds: its timestamps on success, the last confirmed value on failure.
   setLocal(a, s.confirmed);
   afterChange([a]);
-  if (a !== current.value) return;
+  const here = a === current.value;
   if (error) {
-    say(error instanceof SaveError ? `Couldn't save. ${error.message.replace(/\.?$/, '.')}`
-      : "Couldn't save. Check your connection and try again.", 'err', error instanceof SignedOut);
-  } else say('Saved', 'ok');
+    // The card may have been closed, or moved on to another album, so say which one failed.
+    say(`Couldn't save${here ? '' : ` your rating of ${a.title}`}. ${error instanceof SaveError
+      ? error.message.replace(/\.?$/, '.') : 'Check your connection and try again.'}`, 'err', error instanceof SignedOut);
+  } else if (here) say('Saved', 'ok');
 }

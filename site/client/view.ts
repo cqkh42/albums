@@ -1,5 +1,5 @@
 // What the grid should show, worked out from the list of albums: sorting, the Show filter, search, the
-// "Not rated yet" divider, and the view's place in the URL. Nothing here touches the page.
+// "Not rated yet" divider, and the URL. Nothing here touches the page.
 import type { Album } from './albums';
 import { plain } from './util';
 
@@ -136,4 +136,15 @@ export function writeView({ sort, ascending, filter, search }: View) {
   if (search.trim()) p.set('q', search.trim());
   const qs = p.toString();
   return qs && `?${qs}`;
+}
+
+/** The hash that opens an album's card: "#album/12-rumours". Only the number counts; the title is for people. */
+export function albumHash({ id, title }: Pick<Album, 'id' | 'title'>) {
+  const name = encodeURIComponent(plain(title).replaceAll(' ', '-'));
+  return `#album/${id}${name && `-${name}`}`;
+}
+/** The album id in a hash like that, or null. */
+export function albumIdIn(hash: string) {
+  const m = /^#album\/(\d+)(?:-|$)/.exec(hash);
+  return m ? Number(m[1]) : null;
 }

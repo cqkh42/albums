@@ -10,7 +10,7 @@ import { fetchRows, getJson, type Row, tidyRating, toAlbums } from './albums';
 import { drawOrder, startBar, startZoom, unfold } from './bar';
 import { cardIsOpen, startCard } from './dialog';
 import { createGrid } from './grid';
-import { api, canWrite, loginUrl, onChange, refresh, saving, signInTo } from './ratings';
+import { canWrite, loginUrl, onChange, refresh, saving, signInTo } from './ratings';
 import { $, el } from './util';
 import { arrange, divide, type Filter, readView, type Sort, select, terms, writeView } from './view';
 
@@ -29,10 +29,9 @@ async function start() {
   let loadedAt = Date.now();
   let rows: Row[];
   try {
-    rows = location.protocol === 'file:' ? [] : await fetchRows();
+    rows = await fetchRows();
   } catch (err) {
     console.error('The albums could not be loaded.', err);
-    api.value = 'failed';
     // A home screen app has no reload button, so offer one.
     const again = el('button', { type: 'button', className: 'text-text underline', textContent: 'Try again' });
     again.addEventListener('click', () => { again.disabled = true; start(); });
@@ -40,7 +39,6 @@ async function start() {
     empty.hidden = false;
     return;
   }
-  api.value = 'ok';
   empty.textContent = 'No matches';
   const albums = toAlbums(rows);
   const grid = createGrid(albums, a => card.open(a, 'push'));
@@ -192,12 +190,12 @@ async function start() {
       const [fresh] = await Promise.all([fetchRows(), loadMe()]);
       loadedAt = asked;
       // The weekly sync added or removed albums: load the page again (the URL keeps the view).
-      if ((fresh.length !== albums.length || fresh.some(r => !byId.has(r.id ?? null))) && !saving()) {
+      if ((fresh.length !== albums.length || fresh.some(r => !byId.has(r.id))) && !saving()) {
         location.reload();
         return;
       }
       refresh(fresh.flatMap(r => {
-        const a = byId.get(r.id ?? null);
+        const a = byId.get(r.id);
         return a ? [[a, tidyRating(r)] as const] : [];
       }), asked - EDGE_TTL);
     } catch (err) {

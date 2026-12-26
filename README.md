@@ -21,6 +21,7 @@ A grid of every album cover in the [1001 Albums Generator](https://1001albumsgen
   - `auth.ts`: the Cloudflare Access JWT check.
 - `migrations/`: SQL migrations generated from `schema.ts` by drizzle-kit.
 - `test/`: Worker tests (Vitest in the Workers runtime, on a local D1 with the migrations applied).
+- `e2e/`: browser tests of the built page (Playwright, with a stand-in API).
 - `scripts/sync_sql.py`: downloads the 1001 pool and project and syncs albums, stats and 1001 ratings into D1.
 - `scripts/fetch_links.py`: finds Wikipedia links (Wikidata, then the 1001 album pages) for albums in D1 without one.
 - `scripts/fetch_durations.py`: sums album track lengths from the Spotify Web API for albums in D1 without one.
@@ -89,8 +90,9 @@ npm run db:migrate:local
 D1_LOCAL=1 python3 scripts/sync_sql.py   # fills the local database from the 1001 API
 npm run build && npm run dev
 npm test           # Worker tests, and the page's sorting and search
+npm run test:page  # the built page in Chromium (once: npx playwright install chromium)
 npm run typecheck
-npm run lint       # Biome, for src/, test/ and site/client/
+npm run lint       # Biome, for src/, test/, e2e/ and site/client/
 pip install ruff==0.16.9 pytest==9.1.1
 pytest && ruff check && ruff format --check   # sync script tests and lint
 ```

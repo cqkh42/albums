@@ -1,11 +1,12 @@
-// Opening and closing the album card, stepping between albums in it, and its #album/<slug> link. What's
+// Opening and closing the album card, stepping between albums in it, and its #album/… link. What's
 // in the card is the Preact component in Card.tsx, which draws whatever album `current` holds.
 import { h, render } from 'preact';
 import type { Album } from './albums';
-import { Card } from './Card';
+import { Card, Toast } from './Card';
 import type { Grid } from './grid';
 import { current, say } from './ratings';
 import { $ } from './util';
+import { albumHash, albumIdIn } from './view';
 
 const dialog = $<HTMLDialogElement>('#card');
 const baseTitle = document.title;
@@ -15,17 +16,10 @@ export const cardIsOpen = () => dialog.open;
 /** `viewUrl` gives the URL of the current view with a hash added. */
 export function startCard(albums: Album[], grid: Grid, viewUrl: (hash: string) => string) {
   render(h(Card, { dialog, coverOf: grid.coverOf }), dialog);
+  render(h(Toast, null), $('#toast'));
 
-  // Older links use the Spotify id.
-  const bySpotify = new Map(albums.map(a => [a.spotifyId, a]));
-  const bySlug = new Map(albums.map(a => [a.slug, a]));
-  function albumIn(hash: string) {
-    const m = /^#album\/(.+)$/.exec(hash);
-    if (!m) return null;
-    let id: string;
-    try { id = decodeURIComponent(m[1]); } catch (err) { console.warn('Ignoring a malformed album link', err); return null; }
-    return bySlug.get(id) || bySpotify.get(id) || null;
-  }
+  const byId = new Map(albums.map(a => [a.id, a]));
+  const linked = () => byId.get(albumIdIn(location.hash) ?? 0) ?? null;
 
   let closingFromHistory = false;
   let fromLink = false; // the card was opened by a link or Back/Forward, not from its tile
@@ -37,7 +31,7 @@ export function startCard(albums: Album[], grid: Grid, viewUrl: (hash: string) =
     current.value = a;
     grid.mark(a);
     document.title = `${a.title} by ${a.artist} · ${baseTitle}`;
-    const url = viewUrl(`#album/${encodeURIComponent(a.slug)}`);
+    const url = viewUrl(albumHash(a));
     try {
       if (how === 'push') history.pushState({ card: true }, '', url);
       else if (how === 'replace') history.replaceState(history.state, '', url);
@@ -53,6 +47,7 @@ export function startCard(albums: Album[], grid: Grid, viewUrl: (hash: string) =
   dialog.addEventListener('close', () => {
     const a = current.value;
     current.value = null;
+    say(''); // whatever the card said was seen there
     document.title = baseTitle;
     if (!closingFromHistory) {
       if (history.state?.card) history.back();
@@ -66,7 +61,7 @@ export function startCard(albums: Album[], grid: Grid, viewUrl: (hash: string) =
     if (to) grid.focus(to, { preventScroll: fromLink });
   });
   addEventListener('popstate', () => {
-    const a = albumIn(location.hash);
+    const a = linked();
     if (a) { if (a !== current.value) open(a, 'none'); }
     else if (dialog.open) { closingFromHistory = true; dialog.close(); }
   });
@@ -89,7 +84,7 @@ export function startCard(albums: Album[], grid: Grid, viewUrl: (hash: string) =
     open,
     /** Open the card a shared link points at. */
     openLinked() {
-      const a = albumIn(location.hash);
+      const a = linked();
       if (a) open(a, 'none');
       else if (location.hash.startsWith('#album/')) try { history.replaceState(null, '', viewUrl('')); } catch (err) { console.warn(err); }
     },
