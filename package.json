@@ -15,27 +15,27 @@
     "lint": "biome lint"
   },
   "dependencies": {
-    "@hono/zod-validator": "^0.9.1",
+    "@hono/zod-validator": "^0.9.3",
     "drizzle-orm": "^0.45.4",
-    "hono": "^4.13.23",
-    "jose": "^6.3.0",
+    "hono": "^5.0.6",
+    "jose": "^6.3.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.6.10",
-    "@cloudflare/vitest-plugin": "^1.10.3",
+    "@biomejs/biome": "^2.6.12",
+    "@cloudflare/vitest-plugin": "^1.13.2",
     "@cloudflare/workers-types": "^5.20261203.1",
-    "@playwright/test": "^1.63.0",
-    "@preact/signals": "^2.11.4",
+    "@playwright/test": "^1.66.1",
+    "@preact/signals": "^2.12.0",
     "@tailwindcss/vite": "^4.3.5",
-    "@types/node": "^26.6.11",
-    "astro": "^7.4.14",
+    "@types/node": "^26.6.12",
+    "astro": "^7.5.4",
     "drizzle-kit": "^0.31.11",
     "preact": "^11.3.0",
     "tailwindcss": "^4.3.5",
-    "typescript": "^7.0.2",
+    "typescript": "^7.1.2",
     "vitest": "^5.1.2",
-    "wrangler": "^4.171.0"
+    "wrangler": "^4.177.0"
   },
   "packageManager": "npm@10.9.9",
   "engines": {
